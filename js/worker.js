@@ -1,8 +1,8 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=16';
-import { fetchVT } from './vt.js?v=16';
-import { tileCache } from './data.js?v=16';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=16';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=18';
+import { fetchVT } from './vt.js?v=18';
+import { tileCache } from './data.js?v=18';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=18';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -115,6 +115,7 @@ self.onmessage = async e => {
         const out = {}, info = {};
         for (const [k, pt] of Object.entries(parts)) {
           info[k] = checkMesh(pt.mesh); tri += info[k].tris;
+          if (info[k].badEdges) console.warn('[topo] bad edges', k, pt.roles.join('+'), info[k].badEdges);
           out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
           tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
         }
@@ -137,17 +138,24 @@ function rasterize(f, frame, W, H, pxMM, p) {
   const path = a => { cx.moveTo(X(a[0]), Y(a[1])); for (let i = 2; i < a.length; i += 2) cx.lineTo(X(a[i]), Y(a[i + 1])); };
   const polys = list => { for (const ps of list) { cx.beginPath(); for (const r of ps) { path(r.p); cx.closePath(); } cx.fill('evenodd'); } };
   const lines = (list, wmm) => { for (const l of list) { const w = typeof wmm === 'function' ? wmm(l) : wmm; if (!w) continue; cx.lineWidth = Math.max(1, w * mmToPx); cx.beginPath(); path(l.p); cx.stroke(); } };
-  const roadW = l => { const c = ROAD_CLASS[l.k]; return p.roadClasses[c] ? ROAD_MM[l.k] : 0; };
+  const roadW = l => { const c = ROAD_CLASS[l.k]; return p.roadClasses[c] ? ROAD_MM[l.k] * (p.roadScale || 1) : 0; };
   begin(); polys(f.forest); const forest = read();
   begin();
-  if (p.useBuildings && f.bld.length) { polys(f.bld); cx.lineWidth = Math.max(1, 0.35 * mmToPx); for (const ps of f.bld) { cx.beginPath(); for (const r of ps) { path(r.p); cx.closePath(); } cx.stroke(); } }
+  if (p.useBuildings && f.bld.length) {
+    // exact footprints; only buildings too small to print get a thin outline so they stay visible
+    polys(f.bld); cx.lineWidth = 1;
+    for (const ps of f.bld) { const a = ps[0] && ps[0].p; if (!a) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); }
+      if (Math.max(x1 - x0, y1 - y0) < cell * 0.5 / pxMM) { cx.beginPath(); for (const r of ps) { path(r.p); cx.closePath(); } cx.stroke(); } }
+  }
   else polys(f.settl);
   const settl = read();
   begin(); polys(f.wareas); lines(f.wlines, l => l.k === 'river' ? 0.9 : p.streams ? 0.45 : 0); const water = read();
   begin(); lines(f.roads, roadW); if (p.roadClasses.main) polys(f.apron); const road = read();
   begin(); lines(f.roads.filter(l => ROAD_CLASS[l.k] === 'main'), roadW); if (p.roadClasses.main) polys(f.apron); const main = read();
   begin(); lines(f.rail, l => l.k === 'rail' ? 0.45 : 0.35); const rail = read();
-  return { forest, settl, water, road, main, rail };
+  let bridge = null;
+  if (p.bridgeMM > 0) { begin(); lines(f.roads.filter(l => l.b), roadW); bridge = read(); }
+  return { forest, settl, water, road, main, rail, bridge };
 }
 
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)

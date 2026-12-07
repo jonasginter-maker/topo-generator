@@ -227,9 +227,11 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // role per cell (priority main > road > water > settlement > forest)
   const role = new Uint8Array(N);
   for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : rail[i] ? 7 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+  // bridges / flyovers: road cells of bridge ways become their own raised role
+  if (masks.bridge && p.colors.bridge) for (let i = 0; i < N; i++) if (masks.bridge[i] && (role[i] === 4 || role[i] === 5)) role[i] = 10;
   if (route) for (let i = 0; i < N; i++) if (route[i]) role[i] = 8;
   if (masks.pin1) for (let i = 0; i < N; i++) if (masks.pin1[i] || masks.pin2[i]) role[i] = 6;
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
   const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
@@ -242,10 +244,12 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   for (let it = 0; it < 30; it++) {
     let changed = 0;
     // diagonal-only contacts inside each part group (same level)
-    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9].map(gkey).filter(Boolean))];
+    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(gkey).filter(Boolean))];
     for (const k of keys) {
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (role[i] && gkey(role[i]) === k) m[i] = 1;
-      const d = dropDiagonals(m, lev, W, H, k === 'pin' ? 999 : 0);
+      // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
+      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + inl) / step) - 1);
+      const d = dropDiagonals(m, lev, W, H, md);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { role[i] = 0; changed++; }
     }
     // checkerboards in the terrain body tops
@@ -402,7 +406,7 @@ export function checkMesh(m) {
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
 export function buildParts(lev, role, W, H, p, pin2 = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
@@ -435,25 +439,35 @@ export function buildParts(lev, role, W, H, p, pin2 = null) {
   return parts;
 }
 
-// ---------------------------------------------------------------- built-in stadium (own simple design, terraced, watertight)
-// nominal 85 x 65 mm; pitch is an opening so the plinth colour below shows as the pitch
+// ---------------------------------------------------------------- built-in stadium (Weserstadion-like, terraced, watertight)
+// nominal 85 x ~62 mm: rounded ring (flat roof rim) with terraces down to an open pitch, four round
+// towers in a row on the south long side (-y) and four floodlight masts; the pitch is an opening so
+// the plinth colour below shows as the pitch
 export function makeStadium(g = 0.25) {
-  const A = 42.5, Bh = 32.5, R = 16, W = Math.round(2 * A / g), H = Math.round(2 * Bh / g);
+  const A = 42.5, Bh = 27, R = 21;                             // ring half-length / half-width / corner radius
+  const TR = 6, TY = -Bh - 1.6, TXS = [-17.7, -5.9, 5.9, 17.7]; // towers: radius, centre y, centre x
+  const y0 = TY - TR - 0.5, y1 = Bh + 0.5, x0 = -A - 0.5;
+  const W = Math.round((2 * A + 1) / g), H = Math.round((y1 - y0) / g);
   const B = new Int32Array(W * H), T = new Int32Array(W * H);
-  const sdRR = (x, y) => { const qx = Math.abs(x) - (A - R), qy = Math.abs(y) - (Bh - R); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R; };
-  const PX = 25, PY = 16, mR = R - 1.75, mx = A - R + mR * Math.SQRT1_2, my = Bh - R + mR * Math.SQRT1_2;
+  const sdRR = (x, y, a, b, r) => { const qx = Math.abs(x) - (a - r), qy = Math.abs(y) - (b - r); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r; };
+  const PX = 24.5, PY = 14, PR = 3;                             // pitch opening (rounded rectangle)
+  const mR = R - 1.75, mx = A - R + mR * Math.SQRT1_2, my = Bh - R + mR * Math.SQRT1_2;
+  const RING = 160, TOWER = 120, MAST = 300;
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-    const x = (c + 0.5) * g - A, y = Bh - (r + 0.5) * g, i = r * W + c, s = sdRR(x, y);
-    if (s > 0) continue;
-    const dx = Math.max(Math.abs(x) - PX, 0), dy = Math.max(Math.abs(y) - PY, 0);
-    if (!dx && !dy) continue;                                   // pitch opening
-    const d = Math.hypot(dx, dy);
-    let z = 20 + 12 * Math.min(8, Math.floor(d / 1.6));         // terraced stands (0.1 mm units)
-    if (s > -3.5) z = 160;                                      // roof rim
-    if (Math.abs(Math.abs(x) - mx) <= 1.5 && Math.abs(Math.abs(y) - my) <= 1.5) z = 320;   // floodlight masts
+    const x = x0 + (c + 0.5) * g, y = y1 - (r + 0.5) * g, i = r * W + c, s = sdRR(x, y, A, Bh, R);
+    let z = 0;
+    if (s <= 0) {
+      const p = sdRR(x, y, PX, PY, PR);
+      if (p <= 0) continue;                                       // pitch opening
+      z = s > -3.5 ? RING : Math.min(RING - 25, 40 + 19 * Math.floor(p / 1.7));   // roof rim, terraced stands
+      if (Math.abs(Math.abs(x) - mx) <= 1.5 && Math.abs(Math.abs(y) - my) <= 1.5) z = MAST;   // floodlight masts
+    } else {
+      for (const tx of TXS) if (Math.hypot(x - tx, y - TY) <= TR) z = TOWER;               // round towers
+    }
     T[i] = z;
   }
-  const m = columnMesh(B, T, W, H, g, 0.1, false);
+  const Tf = fixChecker(T, W, H);
+  const m = columnMesh(B, Tf, W, H, g, 0.1, false);
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < m.pos.length; v += 3) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], m.pos[v + a]); max[a] = Math.max(max[a], m.pos[v + a]); }
   return { pos: m.pos, idx: m.idx, min, max };

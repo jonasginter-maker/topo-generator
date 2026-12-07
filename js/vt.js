@@ -140,7 +140,7 @@ function addTile(L, tx, ty, frame, opt, feats) {
     let k = null;
     if (c === 'motorway' || c === 'trunk' || c === 'primary' || c === 'secondary' || c === 'tertiary') k = t.ramp ? c + '_link' : c;
     else if (c === 'minor') k = 'residential';
-    if (k) lines(f, k, feats.roads);
+    if (k) for (const r of f.rings) if (r.length >= 4) feats.roads.push({ k, p: proj(r, f.extent), b: t.brunnel === 'bridge' });
   }
   for (const f of L.aeroway || []) {
     const c = f.tags.class;

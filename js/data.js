@@ -78,7 +78,7 @@ const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.p
 let epStart = 0;
 const cache = new Map();  // survives retries within the session
 // ---- persistent cache (IndexedDB): every loaded chunk is kept in the browser, so the same area loads instantly next time
-const KEEP = ['highway', 'tunnel', 'waterway', 'name', 'natural', 'water', 'landuse', 'building', 'railway', 'service', 'aeroway', 'area'];
+const KEEP = ['bridge', 'highway', 'tunnel', 'waterway', 'name', 'natural', 'water', 'landuse', 'building', 'railway', 'service', 'aeroway', 'area'];
 const slimGeom = g => { const a = new Int32Array(g.length * 2); g.forEach((p, i) => { a[2 * i] = Math.round(p.lat * 1e6); a[2 * i + 1] = Math.round(p.lon * 1e6); }); return a; };
 const fatGeom = a => { const g = new Array(a.length / 2); for (let i = 0; i < g.length; i++) g[i] = { lat: a[2 * i] / 1e6, lon: a[2 * i + 1] / 1e6 }; return g; };
 function slim(els) {
@@ -187,7 +187,7 @@ export function classify(els, frame) {
       const g = e.geometry, closed = g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
       if (t.railway) { if (t.tunnel !== 'yes') out.rail.push({ k: t.railway, p: P(g) }); continue; }
       if (t.aeroway === 'runway' || t.aeroway === 'taxiway') { if (!closed || !t.area) { out.roads.push({ k: t.aeroway, p: P(g) }); continue; } }
-      if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g) }); continue; }
+      if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g), b: !!t.bridge && t.bridge !== 'no' }); continue; }
       if (t.waterway && /^(river|stream|canal)$/.test(t.waterway)) {
         if (t.tunnel !== 'yes' && t.tunnel !== 'culvert' && (t.waterway === 'river' || t.name)) out.wlines.push({ k: t.waterway, p: P(g) });
         continue;

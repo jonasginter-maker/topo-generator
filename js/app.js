@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=16';
-import { geocode } from './data.js?v=16';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=16';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=18';
+import { geocode } from './data.js?v=18';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=18';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -21,10 +21,12 @@ const SERIES = {
 };
 const FIL = Object.assign({}, ...Object.values(SERIES));
 const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
-const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
+const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['bridge', 'Brücken'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
 const P = (n, g, body, forest, settl, water, road, main) => [n, g, { body, forest, settl, water, road: road || body, main: main || road || body, rail: main || road || body }];
 const PALS = [
   P('Schwarzplan', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Charcoal'),
+  P('Schwarzplan pur', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Ivory White'),
+  P('Stadtplan grau', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Ash Gray'),
   P('Olive & Sand', 'Grafisch', 'Desert Tan', 'Dark Green', 'Charcoal', 'Marine Blue', 'Charcoal'),
   P('Graphit', 'Grafisch', 'Charcoal', 'Dark Green', 'Ash Gray', 'Ice Blue', 'Ash Gray'),
   P('Gold & Schwarz', 'Grafisch', 'Charcoal', 'Charcoal', 'Gold', 'Silver', 'Gold'),
@@ -48,7 +50,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=16', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=18', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -106,14 +108,14 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => +$('fmt').value === 1 ? fmt(v, 1) + ' km' : `${fmt(v, 1)} × ${fmt(v / +$('fmt').value, 1)} km`, model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm', bridge: v => +v ? '+' + fmt(v) + ' mm' : 'aus', roadw: v => Math.round(v * 100) + ' %' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const ratio = () => +$('fmt').value, areaKm2 = () => (+$('side').value) ** 2 / ratio();
 const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt' ? 1500 : 600); if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
@@ -138,20 +140,27 @@ function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttri
 
 function params() {
   return {
-    modelMM: +$('model').value, tileMaxMM: tileMax(),
+    modelMM: +$('model').value, tileMaxMM: tileMax(), bridgeMM: bridgeDz(), roadScale: +$('roadw').value,
     title: $('title_on').checked ? { text: $('title_t').value.trim() || defTitle(), sub: $('title_s').value.trim() || defSub(), hMM: +$('title_h').value } : null,
     route: $('route_on').checked && st.gpx ? { wMM: +$('route_w').value } : null, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
-    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value },
+    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value, bridge: bridgeDz() },
     waterFlat: $('city').checked ? 99 : 1,
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
   };
 }
 
+// bridge height: must not end exactly where a neighbouring terrace interval starts (would create shared edges)
+function bridgeDz() {
+  let d = +$('bridge').value; if (!(d > 0)) return 0;
+  const step = +$('step').value, inl = +$('inlay').value;
+  for (let k = 1; k < 30; k++) if (Math.abs(d + inl - k * step) < 1e-6) d = Math.round((d + 0.2) * 10) / 10;
+  return d;
+}
 const cityMax = () => Math.round((+$('step').value - +$('inlay').value - 0.2) * 10) / 10;
 function cityWarn() {
   const m = cityMax(), el = $('citynote'); if (!el || !$('city').checked) return;
@@ -167,6 +176,7 @@ function colorsParam() {
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
   if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
+  if ($('sh_road').checked && bridgeDz() > 0) c.bridge = $('mainsep').checked ? pal.main : pal.road;
   if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
   if ($('title_on').checked) c.text = pal.text || pal.main || pal.road || pal.settl;
   if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge', 'modell', 'stadion'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
@@ -310,7 +320,7 @@ worker.onmessage = e => {
 };
 
 // ---------------------------------------------------------------- palettes
-const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && !k.startsWith('pin') && (k !== 'main' || $('mainsep').checked)); };
+const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && !k.startsWith('pin') && k !== 'bridge' && (k !== 'main' || $('mainsep').checked)); };
 function selFil(cur, label, onch) {
   const s = document.createElement('select'); s.setAttribute('aria-label', label);
   for (const [ser, list] of Object.entries(SERIES)) { const og = document.createElement('optgroup'); og.label = ser; for (const f of Object.keys(list)) { const o = document.createElement('option'); o.value = f; o.textContent = `${label}: ${f}`; if (f === cur) o.selected = true; og.appendChild(o); } s.appendChild(og); }
