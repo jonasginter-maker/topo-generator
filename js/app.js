@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=25';
-import { geocode } from './data.js?v=25';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=25';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=26';
+import { geocode } from './data.js?v=26';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=26';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=25', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=26', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -149,7 +149,7 @@ function params() {
     useBuildings: st.buildings, colors: colorsParam(),
     bld: { minMM: +$('bmin').value, gapMM: +$('bgap').value, lone: $('blone').checked ? 'dot' : 'drop' },
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
-    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value, bridge: bridgeDz(), bridge2: bridgeDz(), ...roadDz() },
+    dz: { ...($('city').checked ? { water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), ...layerDz(), text: +$('title_dz').value, bridge: bridgeDz(), bridge2: bridgeDz() },
     waterFlat: $('city').checked ? 99 : 1,
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
@@ -164,8 +164,14 @@ function bridgeDz() {
   for (let k = 1; k < 30; k++) if (Math.abs(d + off - k * step) < 1e-6) d = Math.round((d + 0.2) * 10) / 10;
   return d;
 }
-// roads as one raised layer (also over water); never as high as a full terrace step
-const roadDz = () => { const d = Math.max(0, Math.min(+$('roadh').value, cityMax())); return d > 0 ? { road: d, main: d, rail: d } : {}; };
+// stacked layers: roads (with rail, airport) are one raised layer, buildings are their own layer and always at least 0.2 mm above the roads;
+// nothing gets as high as a full terrace step
+const layerDz = () => {
+  const mx = cityMax(), r2 = v => Math.round(v * 10) / 10;
+  let road = Math.max(0, Math.min(+$('roadh').value, mx)), bld = $('city').checked ? Math.max(0, Math.min(+$('bldh').value, mx)) : 0;
+  if (road > 0) { road = Math.min(road, Math.max(0.2, r2(mx - 0.2))); bld = Math.min(mx, Math.max(bld, r2(road + 0.2))); if (bld <= road) road = 0; }
+  return { ...(bld > 0 ? { settl: bld } : {}), ...(road > 0 ? { road, main: road, rail: road } : {}) };
+};
 const cityMax = () => Math.round((+$('step').value - ($('ontop').checked ? 0 : +$('inlay').value) - 0.2) * 10) / 10;
 function cityWarn() {
   const m = cityMax(), el = $('citynote'); if (!el || !$('city').checked) return;
