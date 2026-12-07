@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=19';
-import { geocode } from './data.js?v=19';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=19';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=20';
+import { geocode } from './data.js?v=20';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=20';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -50,7 +50,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=19', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=20', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -181,7 +181,11 @@ function colorsParam() {
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
   if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
-  if ($('sh_road').checked && bridgeDz() > 0) c.bridge = $('mainsep').checked ? pal.main : pal.road;
+  if ($('sh_road').checked && bridgeDz() > 0) {
+    // bridges must stand out: if roads are drawn in the terrain colour (e.g. "Schwarzplan pur"), use the building colour
+    const rc = $('mainsep').checked ? pal.main : pal.road;
+    c.bridge = rc === pal.body ? (pal.settl !== pal.body ? pal.settl : pal.main) : rc;
+  }
   if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
   if ($('title_on').checked) c.text = pal.text || pal.main || pal.road || pal.settl;
   if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge', 'modell', 'stadion'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
