@@ -95,17 +95,18 @@ async function overpass(q, label, progress) {
 }
 
 // split bbox into n x n chunks so each Overpass request stays small; de-duplicate by id
-async function chunked(tpl, b, chunkKm, frame, label, progress, out, seen) {
+async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
   const n = Math.max(1, Math.ceil(frame.sideM / 1000 / chunkKm));
   for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
     const s = b.s + (b.n - b.s) * iy / n, nn = b.s + (b.n - b.s) * (iy + 1) / n, w = b.w + (b.e - b.w) * ix / n, e = b.w + (b.e - b.w) * (ix + 1) / n;
     const bb = `(${s.toFixed(5)},${w.toFixed(5)},${nn.toFixed(5)},${e.toFixed(5)})`;
     const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${iy * n + ix + 1}/${n * n}` : ''}`, progress);
-    for (const x of part) { const k = x.type[0] + x.id; if (!seen.has(k)) { seen.add(k); out.push(x); } }
+    const fresh = []; for (const x of part) { const k = x.type[0] + x.id; if (!seen.has(k)) { seen.add(k); fresh.push(x); } }
+    sink(fresh);
   }
 }
 
-export async function fetchOSM(frame, opt, progress) {
+export async function fetchOSM(frame, opt, progress, sink) {
   const b = frame.bbox();
   const H = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$';
   const LU = '^(forest|residential|commercial|industrial|retail)$';
@@ -114,10 +115,9 @@ export async function fetchOSM(frame, opt, progress) {
     ['Lade Gewässer', 10, `[out:json][timeout:120];(way["waterway"~"^(river|stream|canal)$"]{bb};way["natural"="water"]{bb};rel["natural"="water"]{bb};way["waterway"="riverbank"]{bb};);out geom;`],
     ['Lade Wald & Siedlung', 6, `[out:json][timeout:120];(way["landuse"~"${LU}"]{bb};rel["landuse"~"${LU}"]{bb};way["natural"="wood"]{bb};rel["natural"="wood"]{bb};);out geom;`],
   ];
-  if (opt.buildings) qs.push(['Lade Gebäude', 2.5, `[out:json][timeout:120];way["building"]{bb};out geom;`]);
-  const els = [], seen = new Set();
-  for (const [l, km, q] of qs) await chunked(q, b, km, frame, l, progress, els, seen);
-  return els;
+  if (opt.buildings) qs.push(['Lade Gebäude', 2, `[out:json][timeout:120];way["building"]{bb};out geom qt;`]);
+  const seen = new Set();
+  for (const [l, km, q] of qs) await chunked(q, b, km, frame, l, progress, sink, seen);
 }
 
 // convert Overpass elements to projected feature lists

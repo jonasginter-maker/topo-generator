@@ -18,11 +18,16 @@ self.onmessage = async e => {
       const frame = makeFrame(m.lat, m.lon, m.sideM);
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, m.sideM / 1000, f => prog('Lade Höhendaten …', f * 0.4));
-      const els = await fetchOSM(frame, { buildings: m.buildings }, msg => prog(msg + ' …', 0.5));
+      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [] };
+      await fetchOSM(frame, { buildings: m.buildings }, msg => prog(msg + ' …', 0.5), part => {
+        const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
+      });
       prog('Ordne Kartendaten …', 0.9);
-      S = { frame, dem, feats: classify(els, frame), demGrid: null, demN: 0, buildings: m.buildings };
+      let zmin = Infinity, zmax = -Infinity;
+      const g = sampleDEM(dem, frame, 200, 200); for (const v of g) { if (v < zmin) zmin = v; if (v > zmax) zmax = v; }
+      S = { frame, dem, feats, demGrid: null, demN: 0, buildings: m.buildings, relief: zmax - zmin };
       const f = S.feats;
-      post('loaded', { stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, zoom: dem.z } });
+      post('loaded', { relief: S.relief, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       const p = m.p, N = Math.round(p.modelMM / p.detailMM);
@@ -37,11 +42,13 @@ self.onmessage = async e => {
       if (!p.show.road) masks.main.fill(0);
       const F = arrangeFeatures(L.lev, masks, W, H, q);
       prog('3D-Netz …', 0.65);
-      const parts = buildParts(F.lev, F.groups, W, H, q);
-      const info = {};
-      for (const [k, mesh] of Object.entries(parts)) info[k] = checkMesh(mesh);
-      const out = {}, tr = [];
-      for (const [k, mesh] of Object.entries(parts)) { out[k] = mesh; tr.push(mesh.pos.buffer, mesh.idx.buffer); }
+      const parts = buildParts(F.lev, F.role, W, H, q);
+      const out = {}, info = {}, tr = [];
+      for (const [k, pt] of Object.entries(parts)) {
+        info[k] = checkMesh(pt.mesh);
+        out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
+        tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
+      }
       const lev8 = new Uint8Array(F.lev), cls = F.cls;
       tr.push(lev8.buffer, cls.buffer);
       let nlev = 0; for (const v of F.lev) nlev = Math.max(nlev, v + 1);

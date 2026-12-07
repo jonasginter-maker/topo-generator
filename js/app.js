@@ -78,13 +78,14 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
-const bldGate = () => { $('bld').disabled = +$('side').value > 10; if ($('bld').disabled) $('bld').checked = false; };
+const bldGate = () => { $('bld').disabled = +$('side').value > 16; if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
+const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
 function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') resize(); else drawMap(); }
@@ -95,6 +96,7 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
+    dz: $('city').checked ? { settl: Math.min(+$('bldh').value, +$('step').value - +$('inlay').value - 0.2), water: -Math.min(+$('wdepth').value, +$('step').value - +$('inlay').value - 0.2) } : {},
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
   };
@@ -113,7 +115,7 @@ const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys
 // ---------------------------------------------------------------- worker
 $('load').onclick = () => {
   if (st.busy) return;
-  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && +$('side').value <= 10;
+  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && +$('side').value <= 16;
   showProg('Lade Daten …', 0); setTab('view');
   worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings });
 };
@@ -126,6 +128,12 @@ worker.onmessage = e => {
   else if (m.type === 'loaded') {
     st.loaded = true; st.busy = false; $('load').disabled = false;
     status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}`);
+    if (m.relief < 60) {
+      $('city').checked = true; cityUI(); $('levels').value = 4; $('smooth').value = 180; $('island').value = 12; $('step').value = 1.6; $('bldh').value = 1.0;
+      dist = 'area'; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'area'));
+      ['levels', 'smooth', 'island', 'step', 'bldh'].forEach(id => $(id).dispatchEvent(new Event('input')));
+      $('citynote').hidden = false; $('citynote').textContent = `Flaches Gelände (nur ${Math.round(m.relief)} m Höhenunterschied): Stadt-Modus (Gebäude +1,0 mm, Weser vertieft), 4 Stufen à 1,6 mm nach Fläche und starke Glättung wurden eingestellt.`;
+    } else $('citynote').hidden = true;
     setTab('view'); rebuild();
   } else if (m.type === 'built') {
     st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); stats(); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
@@ -179,7 +187,7 @@ function showModel(m) {
   for (const [k, part] of Object.entries(m.parts)) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(part.pos, 3)); g.setIndex(new THREE.BufferAttribute(part.idx, 1));
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FIL[k] || '#888', flatShading: true, roughness: 0.92, metalness: 0 }));
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FIL[part.color] || '#888', flatShading: true, roughness: 0.92, metalness: 0 }));
     mesh.position.set(-S / 2, -S / 2, 0); meshes[k] = mesh; group.add(mesh);
   }
   if (first) { cam.position.set(0, S * 1.25, S * 1.45); ctl.target.set(0, 0, 0); }
@@ -189,15 +197,10 @@ function paletteChanged() {
   if (!st.built) return;
   const now = colorsParam(), old = st.built.colors;
   if (partition(now) !== partition(old)) { rebuild(); return; }
-  // same grouping: rename parts to the new filament names and recolour
-  const ren = {}; for (const k of Object.keys(now)) ren[old[k]] = now[k];
-  const np = {}, nm = {}, ni = {};
-  for (const [k, v] of Object.entries(st.built.parts)) { np[ren[k] || k] = v; nm[ren[k] || k] = meshes[k]; ni[ren[k] || k] = st.built.info[k]; }
-  st.built.parts = np; st.built.info = ni; st.built.colors = now;
-  for (const k of Object.keys(meshes)) delete meshes[k];
-  for (const [k, me] of Object.entries(nm)) { if (!me) continue; meshes[k] = me; me.material.color.set(FIL[k]); }
+  for (const pt of Object.values(st.built.parts)) pt.color = now[pt.roles[0]];
+  st.built.colors = now; recolor(); stats();
 }
-function recolor() { for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[k] || '#888'); }
+function recolor() { for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[st.built.parts[k].color] || '#888'); }
 
 function stats() {
   const m = st.built, p = params(); if (!m) return;
@@ -212,10 +215,11 @@ function stats() {
 // ---------------------------------------------------------------- export
 function groups() {
   const m = st.built, c = m.colors;
-  const keys = Object.keys(m.parts).sort((a, b) => (b === c.body) - (a === c.body));
-  return keys.map((k, i) => {
-    const roles = ROLES.filter(([r]) => c[r] === k).map(([, l]) => l);
-    return { name: `${i + 1} ${k} (${roles.join(', ')})`, file: `${i + 1}_${k.replace(/[^A-Za-z0-9]+/g, '_')}`, hex: FIL[k], mesh: m.parts[k] };
+  const cols = [c.body, ...new Set(Object.values(m.parts).map(p => p.color).filter(x => x !== c.body))];
+  const ps = Object.values(m.parts).sort((a, b) => cols.indexOf(a.color) - cols.indexOf(b.color));
+  return ps.map((pt, i) => {
+    const slot = cols.indexOf(pt.color) + 1, roles = pt.roles.map(r => ROLES.find(x => x[0] === r)[1]);
+    return { name: `Slot ${slot} ${pt.color} (${roles.join(', ')})`, file: `slot${slot}_${pt.color.replace(/[^A-Za-z0-9]+/g, '_')}_${i + 1}`, hex: FIL[pt.color], mesh: pt };
   });
 }
 const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';

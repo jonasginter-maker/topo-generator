@@ -115,15 +115,16 @@ export function fixChecker(code, W, H) {
   return c;
 }
 // remove feature cells that touch another same-level feature cell only diagonally
-export function dropDiagonals(f, lev, W, H) {
-  const g = Uint8Array.from(f);
+export function dropDiagonals(f, lev, W, H, maxDiff = 0) {
+  // two feature cells "touch" if their levels differ by <= maxDiff (their z-intervals overlap)
+  const g = Uint8Array.from(f), T = (x, y) => Math.abs(x - y) <= maxDiff;
   for (let it = 0; it < 50; it++) {
     let ch = 0;
     for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
       const i = r * W + q, a = g[i], b = g[i + 1], c = g[i + W], d = g[i + W + 1];
       const la = lev[i], lb = lev[i + 1], lc = lev[i + W], ld = lev[i + W + 1];
-      if (a && d && la === ld && !(b && lb === la) && !(c && lc === la)) { g[i + W + 1] = 0; ch++; }
-      else if (b && c && lb === lc && !(a && la === lb) && !(d && ld === lb)) { g[i + W] = 0; ch++; }
+      if (a && d && T(la, ld) && !(b && (T(lb, la) || T(lb, ld))) && !(c && (T(lc, la) || T(lc, ld)))) { g[i + W + 1] = 0; ch++; }
+      else if (b && c && T(lb, lc) && !(a && (T(la, lb) || T(la, lc))) && !(d && (T(ld, lb) || T(ld, lc)))) { g[i + W] = 0; ch++; }
     }
     if (!ch) break;
   }
@@ -200,27 +201,35 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   main = and(main, road);
   const minor = and(road, not(main));
   // colour groups: role -> group key; roles with the body colour get no inlay
-  const roleMask = { forest, settl, water, road: minor, main };
-  const keys = [...new Set(Object.keys(roleMask).filter(k => p.colors[k] && p.colors[k] !== p.colors.body).map(k => p.colors[k]))];
-  let G = keys.map(key => { const m = new Uint8Array(N); for (const [k, rm] of Object.entries(roleMask)) if (p.colors[k] === key) for (let i = 0; i < N; i++) if (rm[i]) m[i] = 1; return m; });
-  for (let it = 0; it < 10; it++) {
-    G = G.map(m => dropDiagonals(m, lev, W, H));
-    const code0 = new Int32Array(N);
-    for (let i = 0; i < N; i++) { let f = 0; for (const m of G) if (m[i]) { f = 1; break; } code0[i] = lev[i] * 2 + (f ? 0 : 1); }
-    const code = fixChecker(code0, W, H);
-    let same = 1;
-    for (let i = 0; i < N; i++) { if (code[i] !== code0[i]) same = 0; lev[i] = code[i] >> 1; if (code[i] & 1) for (const m of G) m[i] = 0; }
-    if (same) break;
+  // role per cell (priority main > road > water > settlement > forest)
+  const role = new Uint8Array(N);
+  for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main'];
+  const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
+  const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
+  const own = RN.map(k => k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body);
+  const shown = RN.map(k => k === 'body' || !!p.colors[k]);
+  for (let i = 0; i < N; i++) if (!shown[role[i]]) role[i] = 0;
+  const ex = r => 0;
+  const bodyTop = i => { const r = role[i], zt = base + lev[i] * step; return !r ? zt : own[r] ? zt + Math.min(0, dz[r]) - inl - ex(r) : zt + dz[r]; };
+  // part groups: same colour AND same height offset
+  const gkey = r => own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
+  for (let it = 0; it < 30; it++) {
+    let changed = 0;
+    // diagonal-only contacts inside each part group (same level)
+    const keys = [...new Set([1, 2, 3, 4, 5].map(gkey).filter(Boolean))];
+    for (const k of keys) {
+      const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (role[i] && gkey(role[i]) === k) m[i] = 1;
+      const d = dropDiagonals(m, lev, W, H, 0);
+      for (let i = 0; i < N; i++) if (m[i] && !d[i]) { role[i] = 0; changed++; }
+    }
+    // checkerboards in the terrain body tops
+    const t0 = new Int32Array(N); for (let i = 0; i < N; i++) t0[i] = bodyTop(i);
+    const t1 = fixChecker(t0, W, H);
+    for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) { lev[i]++; changed++; } }
+    if (!changed) break;
   }
-  const groups = {}; keys.forEach((k, n) => { groups[k] = G[n]; });
-  // class grid for SVG / info (after cleanup)
-  const cls = new Uint8Array(N);
-  for (let i = 0; i < N; i++) {
-    let f = 0; for (const m of G) if (m[i]) { f = 1; break; }
-    cls[i] = main[i] ? 5 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
-    if (!f && p.colors[['body', 'forest', 'settl', 'water', 'road', 'main'][cls[i]]] !== p.colors.body) cls[i] = 0;
-  }
-  return { lev, groups, cls };
+  return { lev, role, cls: role };
 }
 
 // ---------------------------------------------------------------- mesh
@@ -348,20 +357,28 @@ export function checkMesh(m) {
   return { tris: n, badEdges: bad };
 }
 
-// ---------------------------------------------------------------- build all parts (one mesh per filament colour)
-export function buildParts(lev, groups, W, H, p) {
-  const N = W * H, u = mm => Math.round(mm * 10);  // 0.1 mm units
-  const ztop = new Int32Array(N);
-  for (let i = 0; i < N; i++) ztop[i] = u(p.baseMM) + lev[i] * u(p.stepMM);
-  const inl = u(p.inlayMM), feat = new Uint8Array(N);
-  for (const m of Object.values(groups)) for (let i = 0; i < N; i++) if (m[i]) feat[i] = 1;
+// ---------------------------------------------------------------- build all parts
+// body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
+export function buildParts(lev, role, W, H, p) {
+  const N = W * H, u = mm => Math.round(mm * 10);
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main'];
+  const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
+  const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
+  const own = RN.map(k => k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body);
   const B0 = new Int32Array(N), T0 = new Int32Array(N);
-  for (let i = 0; i < N; i++) T0[i] = ztop[i] - (feat[i] ? inl : 0);
-  const parts = { [p.colors.body]: columnMesh(B0, T0, W, H, p.pxMM, 0.1, true) };
-  for (const [k, m] of Object.entries(groups)) {
-    const Bk = new Int32Array(N), Tk = new Int32Array(N);
-    for (let i = 0; i < N; i++) if (m[i]) { Bk[i] = ztop[i] - inl; Tk[i] = ztop[i]; }
-    parts[k] = columnMesh(Bk, Tk, W, H, p.pxMM, 0.1, false);
+  const groups = new Map();
+  for (let i = 0; i < N; i++) {
+    const r = role[i], zt = base + lev[i] * step;
+    if (!r) { T0[i] = zt; continue; }
+    if (!own[r]) { T0[i] = zt + dz[r]; continue; }
+    const lo = zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];
+    T0[i] = lo;
+    const key = p.colors[RN[r]] + '|' + dz[r];
+    let g = groups.get(key);
+    if (!g) { g = { B: new Int32Array(N), T: new Int32Array(N), color: p.colors[RN[r]], roles: new Set() }; groups.set(key, g); }
+    g.B[i] = lo; g.T[i] = hi; g.roles.add(RN[r]);
   }
+  const parts = { body: { mesh: columnMesh(B0, T0, W, H, p.pxMM, 0.1, true), color: p.colors.body, roles: ['body', ...RN.filter((k, r) => r && p.colors[k] && !own[r])] } };
+  for (const [key, g] of groups) parts[key] = { mesh: columnMesh(g.B, g.T, W, H, p.pxMM, 0.1, false), color: g.color, roles: [...g.roles] };
   return parts;
 }
