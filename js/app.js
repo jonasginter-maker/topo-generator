@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=26';
-import { geocode } from './data.js?v=26';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=26';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=27';
+import { geocode } from './data.js?v=27';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=27';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=26', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=27', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -253,7 +253,7 @@ $('pin_shape').addEventListener('change', () => {
   const v = $('pin_shape').value;
   const is3d = v === 'modell' || v === 'stadion';
   $('modelbox').style.display = is3d ? 'block' : 'none'; $('pin_stl').parentElement.style.display = $('stlnote').style.display = v === 'modell' ? 'block' : 'none'; $('pin_h_l').textContent = is3d ? 'Sockel über der Stufe' : 'Höhe über der Stufe';
-  if (v === 'stadion') $('pinnote').textContent = 'Eingebautes Stadion: Ränge in Stufen, Dachrand, 4 schräge Flutlichtmasten mit Lampenfeld. Das Spielfeld ist offen – dort sieht man den Sockel (Pin-Farbe = Rasen).';
+  if (v === 'stadion') $('pinnote').textContent = 'Eingebautes Weserstadion: Ränge, Dach, Türme und die vier schrägen Flutlichtmasten in der Form des Modells (zwei Stiele, Riegel, Lampenfeld). Ab ca. 30 mm Stadiongröße bleiben die Fenster im Mast offen, darunter wird der Mast massiv gedruckt. Das Spielfeld ist offen – dort sieht man den Sockel (Pin-Farbe = Rasen).';
   if (is3d) { pal.pin = 'Mistletoe Green'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 24) { $('pin_size').value = 30; $('pin_size').dispatchEvent(new Event('input')); } if (+$('pin_h').value > 1.2) { $('pin_h').value = 0.8; $('pin_h').dispatchEvent(new Event('input')); } }
   if (v === 'schluessel' || v === 'flagge') { pal.pin = 'Scarlet Red'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 16) { $('pin_size').value = 18; $('pin_size').dispatchEvent(new Event('input')); } }
   drawPals(); rebuild();
@@ -499,7 +499,7 @@ function applyPreset(extra, palette, view, pin) {
   status('Vorlage gesetzt – Ausschnitt ggf. verschieben, dann „Daten laden“.');
 }
 $('pre_bremen').onclick = () => applyPreset({ pin_on: false }, 'Schwarzplan', { lat: 53.0775, lon: 8.8200, z: 12 }, null);
-$('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 24, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
+$('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 30, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
 // ---------------------------------------------------------------- saved defaults (this browser)
 const DEF_KEY = 'topo-defaults-v1';
 function collect() {

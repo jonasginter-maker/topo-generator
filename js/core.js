@@ -143,7 +143,7 @@ export function elem(k) {
   return out;
 }
 // dilation by B (optionally only into limit[] cells) / erosion by B (cells outside the grid count as set)
-function dilateE(m, W, H, B, limit = null) {
+export function dilateE(m, W, H, B, limit = null) {
   const o = Uint8Array.from(m);
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     if (!m[r * W + c]) continue;
@@ -151,7 +151,7 @@ function dilateE(m, W, H, B, limit = null) {
   }
   return o;
 }
-function erodeE(m, W, H, B) {
+export function erodeE(m, W, H, B) {
   const o = new Uint8Array(W * H);
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const i = r * W + c; if (!m[i]) continue;
