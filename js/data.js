@@ -113,6 +113,7 @@ export async function fetchOSM(frame, opt, progress, sink) {
   const qs = [
     ['Lade Straßen', 6, `[out:json][timeout:120];way["highway"~"${H}"]{bb};out geom;`],
     ['Lade Gewässer', 10, `[out:json][timeout:120];(way["waterway"~"^(river|stream|canal)$"]{bb};way["natural"="water"]{bb};rel["natural"="water"]{bb};way["waterway"="riverbank"]{bb};);out geom;`],
+    ['Lade Bahn & Flughafen', 10, `[out:json][timeout:120];(way["railway"~"^(rail|light_rail|narrow_gauge)$"][!"service"]{bb};way["aeroway"~"^(runway|taxiway|apron)$"]{bb};);out geom;`],
     ['Lade Wald & Siedlung', 6, `[out:json][timeout:120];(way["landuse"~"${LU}"]{bb};rel["landuse"~"${LU}"]{bb};way["natural"="wood"]{bb};rel["natural"="wood"]{bb};);out geom;`],
   ];
   if (opt.buildings) qs.push(['Lade Gebäude', 2, `[out:json][timeout:120];way["building"]{bb};out geom qt;`]);
@@ -123,13 +124,15 @@ export async function fetchOSM(frame, opt, progress, sink) {
 // convert Overpass elements to projected feature lists
 export function classify(els, frame) {
   const P = g => { const a = new Float64Array(g.length * 2); g.forEach((p, i) => { const [x, y] = frame.toXY(p.lat, p.lon); a[2 * i] = x; a[2 * i + 1] = y; }); return a; };
-  const out = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [] };
+  const out = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
   const rings = members => assemble(members.filter(m => m.type === 'way' && m.geometry).map(m => ({ g: m.geometry, inner: m.role === 'inner' })));
   for (const e of els) {
     const t = e.tags || {};
     let polys = null;
     if (e.type === 'way' && e.geometry) {
       const g = e.geometry, closed = g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
+      if (t.railway) { if (t.tunnel !== 'yes') out.rail.push({ k: t.railway, p: P(g) }); continue; }
+      if (t.aeroway === 'runway' || t.aeroway === 'taxiway') { if (!closed || !t.area) { out.roads.push({ k: t.aeroway, p: P(g) }); continue; } }
       if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g) }); continue; }
       if (t.waterway && /^(river|stream|canal)$/.test(t.waterway)) {
         if (t.tunnel !== 'yes' && t.tunnel !== 'culvert' && (t.waterway === 'river' || t.name)) out.wlines.push({ k: t.waterway, p: P(g) });
@@ -140,7 +143,8 @@ export function classify(els, frame) {
       polys = rings(e.members).map(r => ({ outer: !r.inner, p: P(r.g) }));
     }
     if (!polys || !polys.length) continue;
-    if (t.natural === 'water' || t.waterway === 'riverbank') { if (!/^(wastewater|basin)$/.test(t.water || '')) out.wareas.push(polys); }
+    if (t.aeroway === 'apron' || t.aeroway === 'runway' || t.aeroway === 'taxiway') out.apron.push(polys);
+    else if (t.natural === 'water' || t.waterway === 'riverbank') { if (!/^(wastewater|basin)$/.test(t.water || '')) out.wareas.push(polys); }
     else if (t.landuse === 'forest' || t.natural === 'wood') out.forest.push(polys);
     else if (t.landuse) out.settl.push(polys);
     else if (t.building) out.bld.push(polys);

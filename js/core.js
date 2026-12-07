@@ -176,17 +176,39 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const not = a => { const o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = a[i] ? 0 : 1; return o; };
   const minF = Math.max(2, Math.round((p.minLineMM / px) ** 2));
   let { forest, settl, water, road, main } = masks;
+  let rail = masks.rail || new Uint8Array(W * H);
   // water on the valley floor
   if (p.snapWater) {
     const rad = Math.max(1, Math.round(p.snapMM / px));
     const floor = minFilter(lev, W, H, rad);
     const halo = dilate(water, W, H, 1);
     for (let i = 0; i < N; i++) if (halo[i]) lev[i] = Math.min(lev[i], floor[i]);
+    // level whole water bodies: every connected water body sits on its lowest terrace
+    // (limit = max levels a body may be carved down; Infinity in flat/city mode)
+    const lim = p.waterFlat ?? 1;
+    if (lim > 0) {
+      const comp = new Int32Array(N).fill(-1), mins = [], stack = [];
+      for (let s = 0; s < N; s++) {
+        if (!halo[s] || comp[s] >= 0) continue;
+        const id = mins.length; let mn = lev[s]; comp[s] = id; stack.push(s);
+        while (stack.length) {
+          const i = stack.pop(), r = (i / W) | 0, cc = i - r * W; if (lev[i] < mn) mn = lev[i];
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            const rr = r + dr, c2 = cc + dc; if (rr < 0 || rr >= H || c2 < 0 || c2 >= W) continue;
+            const j = rr * W + c2; if (halo[j] && comp[j] < 0) { comp[j] = id; stack.push(j); }
+          }
+        }
+        mins.push(mn);
+      }
+      for (let i = 0; i < N; i++) if (comp[i] >= 0 && lev[i] - mins[comp[i]] <= lim) lev[i] = mins[comp[i]];
+    }
     lev = fixChecker(lev, W, H);
   }
   // priorities: road > water > settlement > forest
-  water = cleanSmall(and(water, not(road)), W, H, minF);
+  rail = cleanSmall(and(rail, not(main)), W, H, minF);
+  water = cleanSmall(and(water, and(not(road), not(rail))), W, H, minF);
   road = cleanSmall(road, W, H, minF);
+  settl = and(settl, not(rail)); forest = and(forest, not(rail));
   settl = and(settl, and(not(road), not(water)));
   forest = and(forest, and(not(road), and(not(water), not(settl))));
   // per-terrace sliver cleanup for area features (settlement, forest)
@@ -203,24 +225,25 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // colour groups: role -> group key; roles with the body colour get no inlay
   // role per cell (priority main > road > water > settlement > forest)
   const role = new Uint8Array(N);
-  for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main'];
+  for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : rail[i] ? 7 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+  if (masks.pin1) for (let i = 0; i < N; i++) if (masks.pin1[i] || masks.pin2[i]) role[i] = 6;
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail'];
   const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
-  const own = RN.map(k => k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body);
-  const shown = RN.map(k => k === 'body' || !!p.colors[k]);
+  const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
+  const shown = RN.map(k => k === 'body' || k === 'pin' || !!p.colors[k]);
   for (let i = 0; i < N; i++) if (!shown[role[i]]) role[i] = 0;
   const ex = r => 0;
   const bodyTop = i => { const r = role[i], zt = base + lev[i] * step; return !r ? zt : own[r] ? zt + Math.min(0, dz[r]) - inl - ex(r) : zt + dz[r]; };
   // part groups: same colour AND same height offset
-  const gkey = r => own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
+  const gkey = r => r === 6 ? 'pin' : own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
   for (let it = 0; it < 30; it++) {
     let changed = 0;
     // diagonal-only contacts inside each part group (same level)
-    const keys = [...new Set([1, 2, 3, 4, 5].map(gkey).filter(Boolean))];
+    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7].map(gkey).filter(Boolean))];
     for (const k of keys) {
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (role[i] && gkey(role[i]) === k) m[i] = 1;
-      const d = dropDiagonals(m, lev, W, H, 0);
+      const d = dropDiagonals(m, lev, W, H, k === 'pin' ? 999 : 0);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { role[i] = 0; changed++; }
     }
     // checkerboards in the terrain body tops
@@ -229,7 +252,23 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
     for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) { lev[i]++; changed++; } }
     if (!changed) break;
   }
-  return { lev, role, cls: role };
+  // pin sub-masks (only where the pin survived)
+  let pin2 = null;
+  if (masks.pin2) {
+    pin2 = new Uint8Array(N); for (let i = 0; i < N; i++) pin2[i] = role[i] === 6 && masks.pin2[i] ? 1 : 0;
+    if (p.pin && p.pin.kind === 'side') {
+      // both halves sit side by side: avoid diagonal-only contacts in each half
+      for (let it = 0; it < 6; it++) {
+        const a = new Uint8Array(N); for (let i = 0; i < N; i++) a[i] = role[i] === 6 && !pin2[i] ? 1 : 0;
+        const da = dropDiagonals(a, lev, W, H, 999); let ch = 0;
+        for (let i = 0; i < N; i++) if (a[i] && !da[i]) { pin2[i] = 1; ch++; }
+        const db = dropDiagonals(pin2, lev, W, H, 999);
+        for (let i = 0; i < N; i++) if (pin2[i] && !db[i]) { pin2[i] = 0; ch++; }
+        if (!ch) break;
+      }
+    } else pin2 = dropDiagonals(pin2, lev, W, H, 999);
+  }
+  return { lev, role, cls: role, pin2 };
 }
 
 // ---------------------------------------------------------------- mesh
@@ -359,17 +398,28 @@ export function checkMesh(m) {
 
 // ---------------------------------------------------------------- build all parts
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
-export function buildParts(lev, role, W, H, p) {
+export function buildParts(lev, role, W, H, p, pin2 = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
-  const own = RN.map(k => k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body);
+  const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
   const B0 = new Int32Array(N), T0 = new Int32Array(N);
   const groups = new Map();
+  // pin: flat top above the highest terrace under it
+  let pinTop = 0; for (let i = 0; i < N; i++) if (role[i] === 6) pinTop = Math.max(pinTop, base + lev[i] * step + u(p.pin.heightMM));
+  const pinG = (key, color, roleName) => { if (!groups.has(key)) groups.set(key, { B: new Int32Array(N), T: new Int32Array(N), color, roles: new Set([roleName]) }); return groups.get(key); };
   for (let i = 0; i < N; i++) {
     const r = role[i], zt = base + lev[i] * step;
     if (!r) { T0[i] = zt; continue; }
+    if (r === 6) {
+      T0[i] = zt - inl;
+      const side = p.pin.kind === 'side' && pin2 && pin2[i];
+      const g = side ? pinG('pin2', p.colors.pin2, 'pin2') : pinG('pin', p.colors.pin, 'pin');
+      g.B[i] = zt - inl; g.T[i] = pinTop;
+      if (p.pin.kind === 'overlay' && pin2 && pin2[i]) { const k = pinG('pin2', p.colors.pin2, 'pin2'); k.B[i] = pinTop; k.T[i] = pinTop + u(p.pin.overlayMM || 0.6); }
+      continue;
+    }
     if (!own[r]) { T0[i] = zt + dz[r]; continue; }
     const lo = zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];
     T0[i] = lo;

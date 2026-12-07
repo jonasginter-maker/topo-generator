@@ -1,34 +1,54 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=6';
-import { geocode } from './data.js?v=6';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=6';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=7';
+import { geocode } from './data.js?v=7';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=7';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
 
 // ---------------------------------------------------------------- filaments & palettes (Bambu PLA Matte, offizielle Hex-Werte)
-const FIL = { 'Ivory White': '#FFFFFF', 'Latte Brown': '#D3B7A7', 'Desert Tan': '#E8DBB7', 'Ash Gray': '#9B9EA0', 'Lilac Purple': '#AE96D4',
-  'Sakura Pink': '#E8AFCF', 'Mandarin Orange': '#F99963', 'Lemon Yellow': '#F7D959', 'Scarlet Red': '#DE4343', 'Dark Red': '#BB3D43',
-  'Dark Brown': '#7D6556', 'Dark Green': '#68724D', 'Grass Green': '#61C680', 'Ice Blue': '#A3D8E1', 'Marine Blue': '#0078BF',
-  'Dark Blue': '#042F56', 'Charcoal': '#1A1A1A', 'Pastellmint (Fremdmarke)': '#BFE6CF' };
-const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen']];
+const SERIES = {
+  'PLA Matte': { 'Ivory White': '#FFFFFF', 'Latte Brown': '#D3B7A7', 'Desert Tan': '#E8DBB7', 'Ash Gray': '#9B9EA0', 'Lilac Purple': '#AE96D4',
+    'Sakura Pink': '#E8AFCF', 'Mandarin Orange': '#F99963', 'Lemon Yellow': '#F7D959', 'Scarlet Red': '#DE4343', 'Dark Red': '#BB3D43',
+    'Dark Brown': '#7D6556', 'Dark Green': '#68724D', 'Grass Green': '#61C680', 'Ice Blue': '#A3D8E1', 'Marine Blue': '#0078BF',
+    'Dark Blue': '#042F56', 'Charcoal': '#1A1A1A' },
+  'PLA Basic': { 'Jade White': '#FFFFFF', 'Beige': '#F7E6DE', 'Gold': '#E4BD68', 'Silver': '#A6A9AA', 'Gray': '#8E9089', 'Bronze': '#847D48',
+    'Brown': '#9D432C', 'Cocoa Brown': '#6F5034', 'Maroon Red': '#9D2235', 'Red': '#C12E1F', 'Magenta': '#EC008C', 'Pink': '#F55A74',
+    'Hot Pink': '#F5547C', 'Orange': '#FF6A13', 'Pumpkin Orange': '#FF9016', 'Sunflower Yellow': '#FEC600', 'Yellow': '#F4EE2A',
+    'Bright Green': '#BECF00', 'Bambu Green': '#00AE42', 'Mistletoe Green': '#3F8E43' },
+  'PLA Wood': { 'White Oak': '#D6CCA3', 'Classic Birch': '#918669', 'Ochre Yellow': '#C98935', 'Clay Brown': '#995F11', 'Black Walnut': '#4F3F24', 'Rosewood': '#4C241C' },
+  'Fremdmarke': { 'Pastellmint (Fremdmarke)': '#BFE6CF' },
+};
+const FIL = Object.assign({}, ...Object.values(SERIES));
+const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
+const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
+const P = (n, g, body, forest, settl, water, road, main) => [n, g, { body, forest, settl, water, road: road || body, main: main || road || body, rail: main || road || body }];
 const PALS = [
-  ['Schwarzplan', { body: 'Ivory White', forest: 'Ash Gray', settl: 'Charcoal', water: 'Ice Blue', road: 'Charcoal', main: 'Charcoal' }],
-  ['Kupfer-Nacht', { body: 'Dark Blue', forest: 'Charcoal', settl: 'Mandarin Orange', water: 'Ice Blue', road: 'Mandarin Orange', main: 'Mandarin Orange' }],
-  ['Lavendel', { body: 'Desert Tan', forest: 'Lilac Purple', settl: 'Sakura Pink', water: 'Ice Blue', road: 'Desert Tan', main: 'Desert Tan' }],
-  ['Sorbet', { body: 'Ivory White', forest: 'Pastellmint (Fremdmarke)', settl: 'Sakura Pink', water: 'Ice Blue', road: 'Ivory White', main: 'Ivory White' }],
-  ['Olive & Sand', { body: 'Desert Tan', forest: 'Dark Green', settl: 'Charcoal', water: 'Marine Blue', road: 'Charcoal', main: 'Charcoal' }],
-  ['Graphit', { body: 'Charcoal', forest: 'Dark Green', settl: 'Ash Gray', water: 'Ice Blue', road: 'Ash Gray', main: 'Ash Gray' }],
-  ['Erde & Rost', { body: 'Latte Brown', forest: 'Dark Green', settl: 'Dark Red', water: 'Ash Gray', road: 'Latte Brown', main: 'Latte Brown' }],
-  ['Tiefsee', { body: 'Dark Blue', forest: 'Marine Blue', settl: 'Ivory White', water: 'Ice Blue', road: 'Ivory White', main: 'Ivory White' }],
-  ['Moos & Kohle', { body: 'Dark Green', forest: 'Charcoal', settl: 'Desert Tan', water: 'Ice Blue', road: 'Desert Tan', main: 'Desert Tan' }],
-  ['Karte klassisch', { body: 'Desert Tan', forest: 'Grass Green', settl: 'Ash Gray', water: 'Ice Blue', road: 'Ivory White', main: 'Lemon Yellow' }],
+  P('Schwarzplan', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Charcoal'),
+  P('Olive & Sand', 'Grafisch', 'Desert Tan', 'Dark Green', 'Charcoal', 'Marine Blue', 'Charcoal'),
+  P('Graphit', 'Grafisch', 'Charcoal', 'Dark Green', 'Ash Gray', 'Ice Blue', 'Ash Gray'),
+  P('Gold & Schwarz', 'Grafisch', 'Charcoal', 'Charcoal', 'Gold', 'Silver', 'Gold'),
+  P('Kupfer-Nacht', 'Moody', 'Dark Blue', 'Charcoal', 'Mandarin Orange', 'Ice Blue', 'Mandarin Orange'),
+  P('Tiefsee', 'Moody', 'Dark Blue', 'Marine Blue', 'Ivory White', 'Ice Blue', 'Ivory White'),
+  P('Moos & Kohle', 'Moody', 'Dark Green', 'Charcoal', 'Desert Tan', 'Ice Blue', 'Desert Tan'),
+  P('Erde & Rost', 'Moody', 'Latte Brown', 'Dark Green', 'Dark Red', 'Ash Gray'),
+  P('Holz', 'Holz', 'White Oak', 'Classic Birch', 'Clay Brown', 'Black Walnut', 'White Oak'),
+  P('Holz & Wasser', 'Holz', 'Classic Birch', 'Black Walnut', 'White Oak', 'Ice Blue', 'White Oak'),
+  P('Nussbaum', 'Holz', 'Black Walnut', 'Rosewood', 'Ochre Yellow', 'White Oak', 'Ochre Yellow'),
+  P('Werder', 'Bremen', 'Mistletoe Green', 'Dark Green', 'Jade White', 'Ice Blue', 'Jade White'),
+  P('Speckflagge', 'Bremen', 'Ivory White', 'Ash Gray', 'Scarlet Red', 'Ice Blue', 'Scarlet Red'),
+  P('Hanse', 'Bremen', 'Dark Blue', 'Marine Blue', 'Ivory White', 'Ice Blue', 'Dark Red'),
+  P('Lavendel', 'Pastell', 'Desert Tan', 'Lilac Purple', 'Sakura Pink', 'Ice Blue'),
+  P('Sorbet', 'Pastell', 'Ivory White', 'Pastellmint (Fremdmarke)', 'Sakura Pink', 'Ice Blue'),
+  P('Sonnenuntergang', 'Pastell', 'Lilac Purple', 'Sakura Pink', 'Mandarin Orange', 'Ice Blue', 'Lemon Yellow'),
+  P('Karte klassisch', 'Karte', 'Desert Tan', 'Grass Green', 'Ash Gray', 'Ice Blue', 'Ivory White', 'Lemon Yellow'),
+  P('Pop', 'Karte', 'Yellow', 'Bambu Green', 'Red', 'Marine Blue', 'Jade White'),
 ];
-let pal = { ...PALS[0][1] }, palName = PALS[0][0];
+let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = PALS[0][0];
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=6', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=7', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -56,11 +76,19 @@ function drawMap() {
   for (const [k, im] of imgs) if (!need.has(k)) { im.remove(); imgs.delete(k); }
   const mpp = 156543.03392 * Math.cos(st.lat * D2R) / 2 ** z, side = +$('side').value * 1000 / mpp, sq = $('sq');
   sq.style.width = sq.style.height = side + 'px'; sq.style.left = (W - side) / 2 + 'px'; sq.style.top = (H - side) / 2 + 'px';
+  const mk = $('pinmk');
+  if (st.pin && $('pin_on').checked) { mk.style.display = 'block'; mk.style.left = (wx(st.pin.lon, z) - ox) + 'px'; mk.style.top = (wy(st.pin.lat, z) - oy) + 'px'; } else mk.style.display = 'none';
 }
 let drag = null;
 map.addEventListener('pointerdown', e => { if (e.target.closest('button,a')) return; drag = { x: e.clientX, y: e.clientY, cx: wx(st.lon, st.z), cy: wy(st.lat, st.z) }; map.setPointerCapture(e.pointerId); map.style.cursor = 'grabbing'; });
 map.addEventListener('pointermove', e => { if (!drag) return; const x = drag.cx - (e.clientX - drag.x), y = drag.cy - (e.clientY - drag.y); st.lon = ilon(x, st.z); st.lat = ilat(y, st.z); drawMap(); });
-map.addEventListener('pointerup', () => { drag = null; map.style.cursor = 'grab'; });
+map.addEventListener('pointerup', e => {
+  if (drag && pinClick && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) {
+    const r = map.getBoundingClientRect(), x = drag.cx + (e.clientX - r.left - map.clientWidth / 2), y = drag.cy + (e.clientY - r.top - map.clientHeight / 2);
+    setPin(ilat(y, st.z), ilon(x, st.z)); pinClick = false; $('pin_click').setAttribute('aria-pressed', false);
+  }
+  drag = null; map.style.cursor = 'grab';
+});
 map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
 const zoomBy = d => { st.z = Math.max(3, Math.min(17, st.z + d)); drawMap(); };
 $('zin').onclick = () => zoomBy(1); $('zout').onclick = () => zoomBy(-1);
@@ -78,13 +106,13 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const bldGate = () => { $('bld').disabled = +$('side').value > 16; if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
@@ -96,22 +124,58 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
-    dz: $('city').checked ? { settl: Math.min(+$('bldh').value, +$('step').value - +$('inlay').value - 0.2), water: -Math.min(+$('wdepth').value, +$('step').value - +$('inlay').value - 0.2) } : {},
-    show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked },
+    pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
+    dz: $('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {},
+    waterFlat: $('city').checked ? 99 : 1,
+    show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
   };
 }
 
+const cityMax = () => Math.round((+$('step').value - +$('inlay').value - 0.2) * 10) / 10;
+function cityWarn() {
+  const m = cityMax(), el = $('citynote'); if (!el || !$('city').checked) return;
+  if (m < +$('bldh').value || m < +$('wdepth').value) el.hidden = false;
+  el.textContent = m <= 0 ? `Stufenhöhe zu klein für den Stadt-Modus: Gebäude und Wasser bleiben bündig. Stufenhöhe mind. ${fmt(+$('inlay').value + 0.2 + +$('bldh').value)} mm wählen.`
+    : m < +$('bldh').value || m < +$('wdepth').value ? `Bei ${fmt(+$('step').value)} mm Stufenhöhe sind Gebäude/Wasser auf ${fmt(m)} mm begrenzt (Stufe − Einlage − 0,2).` : el.textContent;
+}
+['step', 'inlay', 'bldh', 'wdepth', 'city'].forEach(id => $(id).addEventListener('input', cityWarn));
 function colorsParam() {
   const c = { body: pal.body };
   if ($('sh_forest').checked) c.forest = pal.forest;
   if ($('sh_settl').checked) c.settl = pal.settl;
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
+  if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
+  if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
   return c;
 }
 // partition of roles into colour groups; same partition => recolour only
 const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys(c).filter(j => c[j] === c[k]).sort().join('+')));
+// ---------------------------------------------------------------- pin
+st.pin = null; let pinClick = false;
+const pinOn = () => $('pin_on').checked && !!st.pin;
+const pinUI = () => { $('pinbox').style.display = $('pin_on').checked ? 'block' : 'none'; drawPals(); drawMap(); };
+function setPin(lat, lon) {
+  st.pin = { lat, lon }; drawMap();
+  const mpp = 156543.03392 * Math.cos(st.lat * D2R) / 2 ** st.z;
+  $('pinnote').textContent = `Pin bei ${lat.toFixed(5)}, ${lon.toFixed(5)}`; rebuild(); drawPals();
+}
+$('pin_on').addEventListener('change', () => { if ($('pin_on').checked && !st.pin) setPin(st.lat, st.lon); pinUI(); rebuild(); });
+$('pin_center').onclick = () => setPin(st.lat, st.lon);
+$('pin_click').onclick = () => { pinClick = !pinClick; $('pin_click').setAttribute('aria-pressed', pinClick); if (pinClick) setTab('map'); };
+$('pin_shape').addEventListener('change', () => {
+  const v = $('pin_shape').value;
+  if (v === 'schluessel' || v === 'flagge') { pal.pin = 'Scarlet Red'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 16) { $('pin_size').value = 18; $('pin_size').dispatchEvent(new Event('input')); } }
+  drawPals(); rebuild();
+});
+['pin_size', 'pin_h'].forEach(id => $(id).addEventListener('change', rebuild));
+$('pform').onsubmit = async e => {
+  e.preventDefault(); const q = $('pq').value.trim(); if (!q) return; $('pres').innerHTML = '<li class="note">Suche …</li>';
+  try { const r = await geocode(q); $('pres').innerHTML = r.length ? '' : '<li class="note">Nichts gefunden</li>';
+    r.forEach(x => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = x.name; b.onclick = () => { setPin(x.lat, x.lon); $('pres').innerHTML = ''; }; li.appendChild(b); $('pres').appendChild(li); });
+  } catch (err) { $('pres').innerHTML = ''; }
+};
 // ---------------------------------------------------------------- worker
 $('load').onclick = () => {
   if (st.busy) return;
@@ -127,7 +191,7 @@ worker.onmessage = e => {
   if (m.type === 'progress') showProg(m.msg, m.f);
   else if (m.type === 'loaded') {
     st.loaded = true; st.busy = false; $('load').disabled = false;
-    status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}`);
+    status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60) {
       $('city').checked = true; cityUI(); $('levels').value = 4; $('smooth').value = 180; $('island').value = 12; $('step').value = 1.6; $('bldh').value = 1.0;
       dist = 'area'; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'area'));
@@ -142,28 +206,42 @@ worker.onmessage = e => {
 };
 
 // ---------------------------------------------------------------- palettes
-const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && (k !== 'main' || $('mainsep').checked)); };
+const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && !k.startsWith('pin') && (k !== 'main' || $('mainsep').checked)); };
+function selFil(cur, label, onch) {
+  const s = document.createElement('select'); s.setAttribute('aria-label', label);
+  for (const [ser, list] of Object.entries(SERIES)) { const og = document.createElement('optgroup'); og.label = ser; for (const f of Object.keys(list)) { const o = document.createElement('option'); o.value = f; o.textContent = `${label}: ${f}`; if (f === cur) o.selected = true; og.appendChild(o); } s.appendChild(og); }
+  s.onchange = () => onch(s.value); return s;
+}
 function drawPals() {
-  $('pals').innerHTML = '';
-  PALS.forEach(([n, p]) => {
+  $('pals').innerHTML = ''; let last = '';
+  PALS.forEach(([n, g, p]) => {
+    if (g !== last) { const hd = document.createElement('div'); hd.className = 'note'; hd.style.gridColumn = '1/-1'; hd.style.margin = '6px 0 0'; hd.textContent = g; $('pals').appendChild(hd); last = g; }
     const b = document.createElement('button'); b.className = 'pal'; b.setAttribute('aria-pressed', n === palName);
-    const cols = [...new Set(ROLES.map(([k]) => p[k]))];
+    const cols = [...new Set(ROLES.filter(([k]) => k in p).map(([k]) => p[k]))];
     b.innerHTML = `<span></span><span class="sw">${cols.map(c => `<i style="background:${FIL[c]}"></i>`).join('')}</span>`;
     b.firstChild.textContent = n; b.title = cols.join(', ');
-    b.onclick = () => { pal = { ...p }; palName = n; drawPals(); paletteChanged(); };
+    b.onclick = () => { pal = { ...pal, ...p }; palName = n; drawPals(); paletteChanged(); };
     $('pals').appendChild(b);
   });
   $('roles').innerHTML = '';
   for (const [k, l] of used()) {
     const i = document.createElement('i'); i.style.background = FIL[pal[k]];
-    const s = document.createElement('select'); s.setAttribute('aria-label', l);
-    for (const f of Object.keys(FIL)) { const o = document.createElement('option'); o.value = f; o.textContent = `${l}: ${f}`; if (f === pal[k]) o.selected = true; s.appendChild(o); }
-    s.onchange = () => { pal[k] = s.value; palName = ''; drawPals(); paletteChanged(); };
-    $('roles').append(i, s);
+    $('roles').append(i, selFil(pal[k], l, v => { pal[k] = v; palName = ''; drawPals(); paletteChanged(); }));
   }
-  const n = new Set(Object.values(colorsParam())).size;
-  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Gleiche Farbe = gleicher Slot.`;
+  drawPinRoles();
+  const cs = new Set(Object.values(colorsParam())), n = cs.size;
+  const wood = [...cs].some(c => seriesOf(c) === 'PLA Wood');
+  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Gleiche Farbe = gleicher Slot.` + (wood ? ' PLA Wood: vorher trocknen, Kleber auf der Platte empfohlen.' : '');
   $('amsnote').className = 'note ' + (n <= 4 ? 'ok' : 'bad');
+}
+function drawPinRoles() {
+  const box = $('pinroles'); box.innerHTML = '';
+  const two = ['schluessel', 'flagge'].includes($('pin_shape').value);
+  for (const [k, l] of [['pin', two ? ($('pin_shape').value === 'flagge' ? 'Pin Rot' : 'Pin Scheibe') : 'Pin'], ['pin2', $('pin_shape').value === 'flagge' ? 'Pin Weiß' : 'Pin Schlüssel']]) {
+    if (k === 'pin2' && !two) continue;
+    const i = document.createElement('i'); i.style.background = FIL[pal[k]];
+    box.append(i, selFil(pal[k], l, v => { pal[k] = v; drawPals(); paletteChanged(); }));
+  }
 }
 
 // ---------------------------------------------------------------- 3D preview
@@ -240,4 +318,4 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
   save(new Blob([out + '</svg>'], { type: 'image/svg+xml' }), slug() + '_ebenen.svg');
 });
 
-drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');
+pinUI(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');

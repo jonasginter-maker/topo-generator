@@ -61,7 +61,10 @@ main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
 .attr a{color:#333}
 #view{position:absolute;inset:0;display:none}
 #view canvas{width:100%;height:100%;display:block;touch-action:none}
-#citybox{display:none}#city:checked~*{}
+#citybox{display:none}#pinbox{display:none}
+#pinmk{position:absolute;width:22px;height:22px;margin:-22px 0 0 -11px;pointer-events:none;display:none}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+optgroup{font-weight:600}#city:checked~*{}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mute);font-size:16px;padding:20px;line-height:1.6}
 #empty.err{color:var(--warn)}
 #prog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;min-width:260px;display:none;box-shadow:0 10px 30px rgba(0,0,0,.2)}
@@ -71,7 +74,7 @@ main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 6</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 7</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -106,13 +109,30 @@ main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
     <div class="chk"><input type="checkbox" id="sh_water" checked><label for="sh_water">Gewässer</label></div>
     <div class="chk sub"><input type="checkbox" id="streams" checked><label for="streams">benannte Bäche</label></div>
     <div class="chk sub"><input type="checkbox" id="snap" checked><label for="snap">Wasser auf den Talboden legen</label></div>
-    <div class="chk"><input type="checkbox" id="sh_road" checked><label for="sh_road">Straßen</label></div>
+    <div class="chk"><input type="checkbox" id="sh_road" checked><label for="sh_road">Straßen (inkl. Start-/Rollbahnen, Vorfeld)</label></div>
+    <div class="chk"><input type="checkbox" id="sh_rail" checked><label for="sh_rail">Bahngleise</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_main" checked><label for="rc_main">Haupt (Autobahn, Bundes-, Landstraße)</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_mid" checked><label for="rc_mid">Kreis- und Verbindungsstraßen</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_minor"><label for="rc_minor">Wohnstraßen</label></div>
     <div class="chk sub"><input type="checkbox" id="mainsep"><label for="mainsep">Hauptstraßen in eigener Farbe</label></div>
     <label class="row">Splitter entfernen unter <output id="o_sliver"></output><input id="sliver" type="range" min="0" max="2" step="0.1" value="0.6"></label>
     <label class="row">Einlegetiefe <output id="o_inlay"></output><input id="inlay" type="range" min="0.2" max="0.8" step="0.2" value="0.4"></label>
+  </section>
+  <section id="s3b">
+    <h2><b>★</b>Pin</h2>
+    <div class="chk"><input type="checkbox" id="pin_on"><label for="pin_on">Pin setzen (z. B. Zuhause, Weserstadion)</label></div>
+    <div id="pinbox" class="sub">
+      <form id="pform"><input id="pq" type="search" placeholder="Adresse für den Pin, z. B. Weserstadion" autocomplete="off"></form>
+      <ul class="results" id="pres"></ul>
+      <div class="btns" style="margin:8px 0"><button type="button" id="pin_center">Pin auf Kartenmitte</button><button type="button" id="pin_click" aria-pressed="false">Pin per Klick setzen</button></div>
+      <label class="row">Form <span></span><select id="pin_shape" style="grid-column:1/-1">
+        <option value="kreis">Kreis</option><option value="herz">Herz</option><option value="stern">Stern</option><option value="raute">Raute</option>
+        <option value="schluessel">Bremer Schlüssel (auf Scheibe)</option><option value="flagge">Speckflagge</option></select></label>
+      <label class="row">Größe <output id="o_pin_size"></output><input id="pin_size" type="range" min="6" max="36" step="1" value="14"></label>
+      <label class="row">Höhe über der Stufe <output id="o_pin_h"></output><input id="pin_h" type="range" min="0.6" max="8" step="0.2" value="3"></label>
+      <div class="roles" id="pinroles"></div>
+      <p class="note" id="pinnote"></p>
+    </div>
   </section>
   <section id="s4">
     <h2><b>4</b>Farben</h2>
@@ -130,7 +150,7 @@ main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
 <main>
   <div class="tabs"><div class="seg" id="tab"><button data-v="map" aria-pressed="true">Karte</button><button data-v="view" aria-pressed="false" style="white-space:nowrap">3D-Vorschau</button></div><span id="status"></span></div>
   <div class="stage" id="stage">
-    <div id="map"><div id="tiles"></div><div id="sq"></div>
+    <div id="map"><div id="tiles"></div><div id="sq"></div><svg id="pinmk" viewBox="0 0 24 24"><path d="M12 23s-8-7.6-8-13a8 8 0 0 1 16 0c0 5.4-8 13-8 13z" fill="#d2412a" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="3" fill="#fff"/></svg>
       <div class="zoom"><button id="zin" aria-label="Hineinzoomen">+</button><button id="zout" aria-label="Herauszoomen">−</button></div>
       <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</div></div>
     <div id="view"><div id="empty">Noch kein Modell.<br>Links bei <b>1 Ausschnitt</b> den Ort wählen und <b>„Daten laden“</b> drücken.</div><span class="hint">Ziehen = drehen · Scrollen = zoomen · Rechtsklick = verschieben</span></div>
@@ -138,6 +158,6 @@ main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=6"></script>
+<script type="module" src="./js/app.js?v=7"></script>
 </body>
 </html>

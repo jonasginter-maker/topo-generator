@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=6';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh } from './core.js?v=6';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=7';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh } from './core.js?v=7';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
-  motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
-const ROAD_CLASS = { motorway: 'main', trunk: 'main', primary: 'main', motorway_link: 'main', trunk_link: 'main', primary_link: 'main',
+  runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
+const ROAD_CLASS = { runway: 'main', taxiway: 'main', motorway: 'main', trunk: 'main', primary: 'main', motorway_link: 'main', trunk_link: 'main', primary_link: 'main',
   secondary: 'mid', tertiary: 'mid', secondary_link: 'mid', tertiary_link: 'mid', unclassified: 'minor', residential: 'minor', living_street: 'minor' };
 
 let S = { frame: null, dem: null, feats: null, demGrid: null, demN: 0 };
@@ -18,7 +18,7 @@ self.onmessage = async e => {
       const frame = makeFrame(m.lat, m.lon, m.sideM);
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, m.sideM / 1000, f => prog('Lade Höhendaten …', f * 0.4));
-      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [] };
+      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
       await fetchOSM(frame, { buildings: m.buildings }, msg => prog(msg + ' …', 0.5), part => {
         const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
       });
@@ -27,7 +27,7 @@ self.onmessage = async e => {
       const g = sampleDEM(dem, frame, 200, 200); for (const v of g) { if (v < zmin) zmin = v; if (v > zmax) zmax = v; }
       S = { frame, dem, feats, demGrid: null, demN: 0, buildings: m.buildings, relief: zmax - zmin };
       const f = S.feats;
-      post('loaded', { relief: S.relief, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, zoom: dem.z } });
+      post('loaded', { relief: S.relief, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       const p = m.p, N = Math.round(p.modelMM / p.detailMM);
@@ -40,9 +40,11 @@ self.onmessage = async e => {
       const masks = rasterize(S.feats, S.frame, W, H, pxMM, p);
       for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) masks[k].fill(0);
       if (!p.show.road) masks.main.fill(0);
+      if (!p.show.rail) masks.rail.fill(0);
+      if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
       const F = arrangeFeatures(L.lev, masks, W, H, q);
       prog('3D-Netz …', 0.65);
-      const parts = buildParts(F.lev, F.role, W, H, q);
+      const parts = buildParts(F.lev, F.role, W, H, q, F.pin2);
       const out = {}, info = {}, tr = [];
       for (const [k, pt] of Object.entries(parts)) {
         info[k] = checkMesh(pt.mesh);
@@ -73,7 +75,47 @@ function rasterize(f, frame, W, H, pxMM, p) {
   else polys(f.settl);
   const settl = read();
   begin(); polys(f.wareas); lines(f.wlines, l => l.k === 'river' ? 0.9 : p.streams ? 0.45 : 0); const water = read();
-  begin(); lines(f.roads, roadW); const road = read();
-  begin(); lines(f.roads.filter(l => ROAD_CLASS[l.k] === 'main'), roadW); const main = read();
-  return { forest, settl, water, road, main };
+  begin(); lines(f.roads, roadW); if (p.roadClasses.main) polys(f.apron); const road = read();
+  begin(); lines(f.roads.filter(l => ROAD_CLASS[l.k] === 'main'), roadW); if (p.roadClasses.main) polys(f.apron); const main = read();
+  begin(); lines(f.rail, l => l.k === 'rail' ? 0.45 : 0.35); const rail = read();
+  return { forest, settl, water, road, main, rail };
+}
+
+// ---------------------------------------------------------------- pin shapes (mm, centred, y down)
+function drawPin(frame, W, H, pxMM, pin) {
+  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
+  const cx = (x + h) / cell, cy = (h - y) / cell, k = 1 / pxMM, S = pin.sizeMM;
+  const mk = () => { const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.setTransform(k, 0, 0, k, cx, cy); g.fillStyle = '#fff'; return [c, g]; };
+  const read = g => { g.setTransform(1, 0, 0, 1, 0, 0); const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o; };
+  const [, a] = mk(), [, b] = mk();
+  const star = (g, n, R, r) => { g.beginPath(); for (let i = 0; i < 2 * n; i++) { const t = -Math.PI / 2 + i * Math.PI / n, q = i % 2 ? r : R; g.lineTo(Math.cos(t) * q, Math.sin(t) * q); } g.closePath(); g.fill(); };
+  switch (pin.shape) {
+    case 'herz': {
+      const s = S / 2; a.beginPath(); a.moveTo(0, s * 0.95);
+      a.bezierCurveTo(-s * 1.25, s * 0.05, -s * 0.75, -s * 1.05, 0, -s * 0.45);
+      a.bezierCurveTo(s * 0.75, -s * 1.05, s * 1.25, s * 0.05, 0, s * 0.95); a.fill(); break;
+    }
+    case 'stern': star(a, 5, S / 2, S / 4.6); break;
+    case 'raute': a.beginPath(); a.moveTo(0, -S / 2); a.lineTo(S * 0.36, 0); a.lineTo(0, S / 2); a.lineTo(-S * 0.36, 0); a.closePath(); a.fill(); break;
+    case 'schluessel': {   // red disc, white key raised on top (own simple drawing of the Bremer Schlüssel motif)
+      a.beginPath(); a.arc(0, 0, S / 2, 0, 2 * Math.PI); a.fill();
+      const s = S;
+      b.beginPath(); b.arc(0, s * 0.24, s * 0.13, 0, 2 * Math.PI); b.arc(0, s * 0.24, s * 0.06, 0, 2 * Math.PI, true); b.fill('evenodd');  // bow
+      b.fillRect(-s * 0.04, -s * 0.36, s * 0.08, s * 0.5);                                   // shank
+      b.fillRect(-s * 0.22, -s * 0.36, s * 0.18, s * 0.06); b.fillRect(-s * 0.22, -s * 0.26, s * 0.18, s * 0.06);  // bit with notch
+      b.fillRect(-s * 0.22, -s * 0.36, s * 0.06, s * 0.16);
+      break;
+    }
+    case 'flagge': {      // Speckflagge: red/white stripes, checkered hoist; colour 1 = red parts, colour 2 = white parts
+      const w = S * 1.5, hh = S, x0 = -w / 2, y0 = -hh / 2, n = 8, sh = hh / n, cw = w * 0.14;
+      a.fillRect(x0, y0, w, hh);                                 // whole flag in colour 1 …
+      for (let i = 1; i < n; i += 2) b.fillRect(x0 + 2 * cw, y0 + i * sh, w - 2 * cw, sh);      // … white stripes
+      for (let r = 0; r < n; r++) for (let c = 0; c < 2; c++) if ((r + c) % 2) b.fillRect(x0 + c * cw, y0 + r * sh, cw, sh);  // checkers
+      break;
+    }
+    default: a.beginPath(); a.arc(0, 0, S / 2, 0, 2 * Math.PI); a.fill();
+  }
+  let pin1 = read(a), pin2 = read(b);
+  if (pin.shape === 'flagge') { for (let i = 0; i < pin1.length; i++) if (pin2[i]) pin1[i] = 1; }
+  return { pin1, pin2 };
 }
