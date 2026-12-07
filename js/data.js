@@ -108,10 +108,11 @@ async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
 
 export async function fetchOSM(frame, opt, progress, sink) {
   const b = frame.bbox();
-  const H = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$';
+  // residential streets are most of the data in cities: only load them when wanted
+  const H = `^(motorway|trunk|primary|secondary|tertiary|unclassified|${opt.minor === false ? '' : 'residential|living_street|'}motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$`;
   const LU = '^(forest|residential|commercial|industrial|retail)$';
   const qs = [
-    ['Lade Straßen', 6, `[out:json][timeout:120];way["highway"~"${H}"]{bb};out geom;`],
+    ['Lade Straßen', opt.minor === false ? 8 : 4, `[out:json][timeout:120];way["highway"~"${H}"]{bb};out geom;`],
     ['Lade Gewässer', 10, `[out:json][timeout:120];(way["waterway"~"^(river|stream|canal)$"]{bb};way["natural"="water"]{bb};rel["natural"="water"]{bb};way["waterway"="riverbank"]{bb};);out geom;`],
     ['Lade Bahn & Flughafen', 10, `[out:json][timeout:120];(way["railway"~"^(rail|light_rail|narrow_gauge)$"][!"service"]{bb};way["aeroway"~"^(runway|taxiway|apron)$"]{bb};);out geom;`],
     ['Lade Wald & Siedlung', 6, `[out:json][timeout:120];(way["landuse"~"${LU}"]{bb};rel["landuse"~"${LU}"]{bb};way["natural"="wood"]{bb};rel["natural"="wood"]{bb};);out geom;`],

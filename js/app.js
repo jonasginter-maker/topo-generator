@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=10';
-import { geocode } from './data.js?v=10';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=10';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=11';
+import { geocode } from './data.js?v=11';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=11';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=10', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=11', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -115,6 +115,7 @@ $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.d
 const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
+$('rc_minor').addEventListener('change', () => { if ($('rc_minor').checked && st.loaded && !st.minorLoaded) status('Wohnstraßen sind noch nicht geladen – bitte „Daten laden“ erneut drücken.'); });
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
 function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') resize(); else drawMap(); }
 
@@ -207,7 +208,8 @@ $('load').onclick = () => {
   if (st.busy) return;
   st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && +$('side').value <= 16;
   showProg('Lade Daten …', 0); setTab('view');
-  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings });
+  st.minorLoaded = $('rc_minor').checked;
+  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings, minor: st.minorLoaded });
 };
 let pending = false, timer = null;
 function rebuild() { if (!st.loaded) return; clearTimeout(timer); timer = setTimeout(() => { if (st.busy) { pending = true; return; } st.busy = true; st.seq++; showProg('Berechne …', 0); worker.postMessage({ type: 'build', p: params(), seq: st.seq }); }, 250); }
@@ -219,10 +221,12 @@ worker.onmessage = e => {
     st.loaded = true; st.busy = false; $('load').disabled = false;
     status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60) {
-      $('city').checked = true; cityUI(); $('levels').value = 4; $('smooth').value = 180; $('island').value = 12; $('step').value = 1.6; $('bldh').value = 1.0;
-      dist = 'area'; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'area'));
-      ['levels', 'smooth', 'island', 'step', 'bldh'].forEach(id => $(id).dispatchEvent(new Event('input')));
-      $('citynote').hidden = false; $('citynote').textContent = `Flaches Gelände (nur ${Math.round(m.relief)} m Höhenunterschied): Stadt-Modus (Gebäude +1,0 mm, Weser vertieft), 4 Stufen à 1,6 mm nach Fläche und starke Glättung wurden eingestellt.`;
+      // flat-city preset (tuned on Bremen)
+      $('city').checked = true; cityUI();
+      const set = { levels: 5, step: 1.2, base: 1.6, smooth: 60, island: 4, detail: 0.15, bldh: 0.6, wdepth: 0.6 };
+      for (const [k, v] of Object.entries(set)) { $(k).value = v; $(k).dispatchEvent(new Event('input')); }
+      dist = 'equal'; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'equal'));
+      $('citynote').hidden = false; $('citynote').textContent = `Flaches Gelände (nur ${Math.round(m.relief)} m Höhenunterschied): Stadt-Voreinstellung gesetzt – 5 Stufen à 1,2 mm, Sockel 1,6 mm, Gebäude +0,6 mm, Wasser −0,6 mm, Glättung 60 m.`;
     } else $('citynote').hidden = true;
     setTab('view'); rebuild();
   } else if (m.type === 'built') {

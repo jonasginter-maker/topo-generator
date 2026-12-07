@@ -1,6 +1,6 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=10';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=10';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=11';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=11';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -21,7 +21,7 @@ self.onmessage = async e => {
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, m.sideM / 1000, f => prog('Lade Höhendaten …', f * 0.4));
       const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
-      await fetchOSM(frame, { buildings: m.buildings }, msg => prog(msg + ' …', 0.5), part => {
+      await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
         const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
       });
       prog('Ordne Kartendaten …', 0.9);
