@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=15';
-import { geocode } from './data.js?v=15';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=15';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=16';
+import { geocode } from './data.js?v=16';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=16';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=15', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=16', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -109,7 +109,7 @@ const sliders = { side: v => +$('fmt').value === 1 ? fmt(v, 1) + ' km' : `${fmt(
   island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const ratio = () => +$('fmt').value, areaKm2 = () => (+$('side').value) ** 2 / ratio();
-const bldGate = () => { $('bld').disabled = areaKm2() > 600; if ($('bld').disabled) $('bld').checked = false; };
+const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt' ? 1500 : 600); if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
@@ -117,12 +117,15 @@ const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail'
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+$('src').addEventListener('change', bldGate);
 $('pkg_x').onclick = () => { showProg('Packe Kartendaten …', null); worker.postMessage({ type: 'pkg-export' }); };
 $('pkg_i').addEventListener('change', async () => {
   const f = $('pkg_i').files[0]; if (!f) return;
   try { showProg('Lese Datenpaket …', null); const txt = await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text(); const pk = JSON.parse(txt);
     if (!pk || pk.format !== 'topo-osm-1') throw new Error('kein Datenpaket des Generators');
-    st.pkgCenter = pk.center; worker.postMessage({ type: 'pkg-import', list: pk.chunks.map(([k, v]) => [k, v.map(e => ({ ...e, g: e.g && Int32Array.from(e.g), m: e.m && e.m.map(m => ({ role: m.role, g: Int32Array.from(m.g) })) }))]) });
+    st.pkgCenter = pk.center; worker.postMessage({ type: 'pkg-import', list: pk.chunks.map(([k, v]) => [k, v.bin !== undefined ? unb64(v.bin) : v.map(e => ({ ...e, g: e.g && Int32Array.from(e.g), m: e.m && e.m.map(m => ({ role: m.role, g: Int32Array.from(m.g) })) }))]) });
   } catch (e) { hideProg(); status('Datenpaket-Fehler: ' + e.message); }
 });
 $('cache_c').onclick = () => { if (confirm('Alle gespeicherten Kartendaten in diesem Browser löschen? Sie werden beim nächsten Laden neu vom Server geholt.')) worker.postMessage({ type: 'cache-clear' }); };
@@ -262,10 +265,10 @@ $('pform').onsubmit = async e => {
 // ---------------------------------------------------------------- worker
 $('load').onclick = () => {
   if (st.busy) return;
-  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && areaKm2() <= 600; st.ratio = ratio();
+  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && !$('bld').disabled; st.ratio = ratio();
   showProg('Lade Daten …', 0); setTab('view');
   st.minorLoaded = $('rc_minor').checked;
-  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, wM: +$('side').value * 1000, hM: +$('side').value * 1000 / st.ratio, buildings: st.buildings, minor: st.minorLoaded });
+  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, wM: +$('side').value * 1000, hM: +$('side').value * 1000 / st.ratio, buildings: st.buildings, minor: st.minorLoaded, src: $('src').value });
 };
 let pending = false, timer = null;
 function rebuild() { if (!st.loaded) return; clearTimeout(timer); timer = setTimeout(() => { if (st.busy) { pending = true; return; } st.busy = true; st.seq++; showProg('Berechne …', 0); worker.postMessage({ type: 'build', p: params(), seq: st.seq }); }, 250); }
@@ -278,7 +281,7 @@ worker.onmessage = e => {
     hideProg();
     if (!m.list.length) { status('Nichts zu packen – erst „Daten laden“.'); return; }
     const pk = { format: 'topo-osm-1', created: new Date().toISOString(), center: { lat: st.lat, lon: st.lon, side: +$('side').value, fmt: st.ratio, buildings: st.buildings }, note: 'Daten © OpenStreetMap-Mitwirkende, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
-      chunks: m.list.map(([k, v]) => [k, v.map(e => ({ ...e, g: e.g && Array.from(e.g), m: e.m && e.m.map(x => ({ role: x.role, g: Array.from(x.g) })) }))]) };
+      chunks: m.list.map(([k, v]) => [k, v instanceof Uint8Array ? { bin: b64(v) } : v.map(e => ({ ...e, g: e.g && Array.from(e.g), m: e.m && e.m.map(x => ({ role: x.role, g: Array.from(x.g) })) }))]) };
     new Response(new Blob([JSON.stringify(pk)]).stream().pipeThrough(new CompressionStream('gzip'))).blob().then(b => { save(b, slug() + '_kartendaten.topo'); status(`Datenpaket gespeichert (${m.list.length} Abschnitte, ${fmt(b.size / 1e6)} MB).`); });
   }
   else if (m.type === 'pkg-imported') {
@@ -288,8 +291,9 @@ worker.onmessage = e => {
   }
   else if (m.type === 'cache-cleared') status('Kartendaten-Speicher geleert.');
   else if (m.type === 'loaded') {
+    if (m.src === 'vt') st.minorLoaded = true;
     st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote();
-    status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
+    status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60) {
       // flat-city preset (tuned on Bremen)
       $('city').checked = true; cityUI();
@@ -416,7 +420,7 @@ const tileName = t => String.fromCharCode(65 + t.iy) + (t.ix + 1);   // A1 = top
 const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';
 function readme(gs) {
   const p = params();
-  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${fmt(st.built.totW, 0)} × ${fmt(st.built.totH, 0)} mm${st.built.tiles.length > 1 ? ` in ${st.built.nx} × ${st.built.ny} Kacheln (A1 = oben links, Buchstabe = Zeile, Zahl = Spalte)` : ''} · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${fmt(st.built.totW, 0)} × ${fmt(st.built.totH, 0)} mm${st.built.tiles.length > 1 ? ` in ${st.built.nx} × ${st.built.ny} Kacheln (A1 = oben links, Buchstabe = Zeile, Zahl = Spalte)` : ''} · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
 }
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 async function busyDo(label, fn) { showProg(label, null); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (e) { status('Export-Fehler: ' + e.message); } hideProg(); }

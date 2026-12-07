@@ -74,7 +74,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 15</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 16</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -83,7 +83,9 @@ optgroup{font-weight:600}#city:checked~*{}
     <label class="row">Format <span></span><select id="fmt" style="grid-column:1/-1">
       <option value="1" selected>Quadrat 1:1</option><option value="1.5">Quer 3:2</option><option value="2">Quer 2:1 (z. B. Bremen entlang der Weser)</option><option value="0.6667">Hoch 2:3</option><option value="0.5">Hoch 1:2</option></select></label>
     <label class="row">Breite (West–Ost) <output id="o_side"></output><input id="side" type="range" min="1" max="60" step="0.5" value="20"></label>
-    <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (bis 600 km² Fläche; beim ersten Mal in Großstädten viele Minuten, danach aus dem Speicher)</label></div>
+    <label class="row">Datenquelle <span></span><select id="src" style="grid-column:1/-1">
+      <option value="vt" selected>Kartenkacheln (schnell, empfohlen)</option><option value="osm">Overpass-Abfrage (alle Details, langsam)</option></select></label>
+    <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (mit Kartenkacheln bis 1.500 km², mit Overpass bis 600 km²)</label></div>
     <div class="btns"><button class="pri" id="load">Daten laden</button></div>
     <details style="margin-top:6px"><summary class="note" style="cursor:pointer">Kartendaten-Speicher &amp; Datenpaket</summary>
       <p class="note">Geladene Kartendaten bleiben in diesem Browser gespeichert – dasselbe Gebiet lädt beim nächsten Mal sofort. Mit einem Datenpaket kannst du ein geladenes Gebiet an andere weitergeben.</p>
@@ -172,7 +174,7 @@ optgroup{font-weight:600}#city:checked~*{}
     <h2><b>5</b>Prüfung &amp; Export</h2>
     <div class="stats" id="stats"><span>Noch nichts berechnet</span><span></span></div>
     <div class="btns" style="margin-top:12px"><button class="pri" id="x3mf" disabled>3MF (Bambu / Orca)</button><button id="xstl" disabled>STL-Paket</button><button id="xsvg" disabled>SVG-Ebenen</button></div>
-    <p class="note">3MF: ein Objekt, ein Teil pro Farbe, Teile schon den AMS-Slots 1–n zugeordnet. Spulen wie oben angegeben einlegen und in Bambu Studio synchronisieren. Daten: © OpenStreetMap-Mitwirkende (ODbL), Höhen: AWS Terrain Tiles (Mapzen).</p>
+    <p class="note">3MF: ein Objekt, ein Teil pro Farbe, Teile schon den AMS-Slots 1–n zugeordnet. Spulen wie oben angegeben einlegen und in Bambu Studio synchronisieren. Daten: © OpenStreetMap-Mitwirkende (ODbL), Kartenkacheln: OpenFreeMap © OpenMapTiles, Höhen: AWS Terrain Tiles (Mapzen).</p>
   </section>
 </aside>
 <main>
@@ -186,6 +188,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=15"></script>
+<script type="module" src="./js/app.js?v=16"></script>
 </body>
 </html>

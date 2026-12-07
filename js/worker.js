@@ -1,6 +1,8 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=15';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=15';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=16';
+import { fetchVT } from './vt.js?v=16';
+import { tileCache } from './data.js?v=16';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=16';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -31,15 +33,22 @@ self.onmessage = async e => {
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, Math.max(m.wM, m.hM) / 2000, f => prog('Lade Höhendaten …', f * 0.4));
       const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
-      await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
+      let src = 'osm';
+      if (m.src === 'vt') {
+        try {
+          const r = await fetchVT(frame, { buildings: m.buildings }, (msg, f) => prog(msg + ' …', 0.4 + 0.5 * f), tileCache);
+          Object.assign(feats, r.feats); src = 'vt';
+        } catch (e) { prog('Kartenkacheln nicht erreichbar – nehme Overpass …', 0.4); console.warn('[topo] vt', e.message); }
+      }
+      if (src === 'osm') await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
         const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
       });
       prog('Ordne Kartendaten …', 0.9);
       let zmin = Infinity, zmax = -Infinity;
       const g = sampleDEM(dem, frame, 200, 200); for (const v of g) { if (v < zmin) zmin = v; if (v > zmax) zmax = v; }
-      S = { frame, dem, feats, demGrid: null, demN: 0, buildings: m.buildings, relief: zmax - zmin };
+      S = { frame, dem, feats, demGrid: null, demN: 0, buildings: m.buildings, relief: zmax - zmin, src };
       const f = S.feats;
-      post('loaded', { relief: S.relief, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
+      post('loaded', { relief: S.relief, src, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       const p = m.p;

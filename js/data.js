@@ -103,6 +103,7 @@ const db = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('t
 async function idb(mode, fn) { try { const d = await db(); return await new Promise((res, rej) => { const tx = d.transaction('chunks', mode), st = tx.objectStore('chunks'), rq = fn(st); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); } catch { return undefined; } }
 const idbGet = k => idb('readonly', s => s.get(k));
 const idbPut = (k, v) => idb('readwrite', s => { s.put({ t: Date.now(), v }, k); });
+export const tileCache = { get: async k => { loadedKeys.add(k); const r = await idbGet(k); return r && r.v; }, put: (k, v) => idbPut(k, v) };
 export const loadedKeys = new Set();   // chunk keys used by the current area (for the data package)
 export async function exportPackage() {
   const out = []; for (const k of loadedKeys) { const r = await idbGet(k); if (r) out.push([k, r.v]); }
