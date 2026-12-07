@@ -1,0 +1,153 @@
+// Datenquellen: Ortssuche (Nominatim), Höhen (AWS Terrain Tiles, Terrarium), Karte (OpenStreetMap / Overpass)
+const R = 6371008.8, D2R = Math.PI / 180;
+
+export function makeFrame(lat0, lon0, sideM) {
+  const k = Math.cos(lat0 * D2R);
+  return {
+    lat0, lon0, sideM,
+    toXY: (lat, lon) => [R * (lon - lon0) * D2R * k, R * (lat - lat0) * D2R],
+    toLL: (x, y) => [lat0 + y / R / D2R, lon0 + x / (R * k) / D2R],
+    bbox() { const h = sideM / 2 * 1.02; const [s, w] = this.toLL(-h, -h), [n, e] = this.toLL(h, h); return { s, w, n, e }; }
+  };
+}
+
+export async function geocode(q) {
+  const u = 'https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=de&q=' + encodeURIComponent(q);
+  const r = await fetch(u, { headers: { 'Accept': 'application/json' } });
+  if (!r.ok) throw new Error('Ortssuche nicht erreichbar (' + r.status + ')');
+  return (await r.json()).map(x => ({ name: x.display_name, lat: +x.lat, lon: +x.lon }));
+}
+
+// ---------------------------------------------------------------- elevation
+const TILE = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const lon2tx = (lon, z) => (lon + 180) / 360 * 2 ** z;
+const lat2ty = (lat, z) => (1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * 2 ** z;
+
+export async function fetchDEM(frame, cellM, progress) {
+  // zoom: tile pixel ~ cell/1.5, clamp 9..14
+  const mpp0 = 156543.03392 * Math.cos(frame.lat0 * D2R);
+  let z = Math.round(Math.log2(mpp0 / (cellM / 1.5)));
+  z = Math.max(9, Math.min(14, z));
+  const bb = frame.bbox();
+  const x0 = Math.floor(lon2tx(bb.w, z)), x1 = Math.floor(lon2tx(bb.e, z));
+  const y0 = Math.floor(lat2ty(bb.n, z)), y1 = Math.floor(lat2ty(bb.s, z));
+  const nx = x1 - x0 + 1, ny = y1 - y0 + 1, Wm = nx * 256, Hm = ny * 256;
+  const mos = new Float32Array(Wm * Hm);
+  let done = 0; const total = nx * ny;
+  const jobs = [];
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) jobs.push([tx, ty]);
+  const one = async ([tx, ty]) => {
+    const url = TILE.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
+    let blob;
+    for (let a = 0; a < 3; a++) {
+      try { const r = await fetch(url); if (!r.ok) throw new Error(r.status); blob = await r.blob(); break; }
+      catch (e) { if (a === 2) throw new Error('Höhendaten nicht erreichbar: ' + e.message); await new Promise(s => setTimeout(s, 800 * (a + 1))); }
+    }
+    const bmp = await createImageBitmap(blob);
+    const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(bmp, 0, 0); const d = cx.getImageData(0, 0, 256, 256).data;
+    const ox = (tx - x0) * 256, oy = (ty - y0) * 256;
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      const p = (j * 256 + i) * 4;
+      mos[(oy + j) * Wm + ox + i] = d[p] * 256 + d[p + 1] + d[p + 2] / 256 - 32768;
+    }
+    done++; progress && progress(done / total);
+  };
+  const pool = 6; let k = 0;
+  await Promise.all(Array.from({ length: pool }, async () => { while (k < jobs.length) await one(jobs[k++]); }));
+  return { z, x0, y0, Wm, Hm, mos };
+}
+
+export function sampleDEM(dem, frame, W, H) {
+  const out = new Float32Array(W * H), cell = frame.sideM / W, h = frame.sideM / 2;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const [lat, lon] = frame.toLL(-h + (c + 0.5) * cell, h - (r + 0.5) * cell);
+    const fx = (lon2tx(lon, dem.z) - dem.x0) * 256 - 0.5, fy = (lat2ty(lat, dem.z) - dem.y0) * 256 - 0.5;
+    const ix = Math.max(0, Math.min(dem.Wm - 2, Math.floor(fx))), iy = Math.max(0, Math.min(dem.Hm - 2, Math.floor(fy)));
+    const ax = Math.min(1, Math.max(0, fx - ix)), ay = Math.min(1, Math.max(0, fy - iy)), m = dem.mos, Wm = dem.Wm;
+    out[r * W + c] = (m[iy * Wm + ix] * (1 - ax) + m[iy * Wm + ix + 1] * ax) * (1 - ay) + (m[(iy + 1) * Wm + ix] * (1 - ax) + m[(iy + 1) * Wm + ix + 1] * ax) * ay;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- OpenStreetMap
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+async function overpass(q, label, progress) {
+  let last;
+  for (let a = 0; a < 6; a++) {
+    const ep = OVERPASS[a % OVERPASS.length];
+    try {
+      progress && progress(label + (a ? ' (Versuch ' + (a + 1) + ')' : ''));
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (r.ok) return (await r.json()).elements || [];
+      last = new Error('Overpass ' + r.status);
+    } catch (e) { last = e; }
+    await new Promise(s => setTimeout(s, 2000 * (a + 1)));
+  }
+  throw new Error('Kartendaten nicht erreichbar: ' + (last && last.message));
+}
+
+export async function fetchOSM(frame, opt, progress) {
+  const b = frame.bbox(), bb = `(${b.s.toFixed(5)},${b.w.toFixed(5)},${b.n.toFixed(5)},${b.e.toFixed(5)})`;
+  const H = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$';
+  const LU = '^(forest|residential|commercial|industrial|retail)$';
+  const qs = [
+    ['Straßen', `[out:json][timeout:180];way["highway"~"${H}"]${bb};out geom;`],
+    ['Gewässer', `[out:json][timeout:180];(way["waterway"~"^(river|stream|canal)$"]${bb};way["natural"="water"]${bb};rel["natural"="water"]${bb};way["waterway"="riverbank"]${bb};);out geom;`],
+    ['Wald & Siedlung', `[out:json][timeout:180];(way["landuse"~"${LU}"]${bb};rel["landuse"~"${LU}"]${bb};way["natural"="wood"]${bb};rel["natural"="wood"]${bb};);out geom;`],
+  ];
+  if (opt.buildings) qs.push(['Gebäude', `[out:json][timeout:240];way["building"]${bb};out geom;`]);
+  const els = [];
+  for (const [l, q] of qs) els.push(...await overpass(q, 'Lade ' + l, progress));
+  return els;
+}
+
+// convert Overpass elements to projected feature lists
+export function classify(els, frame) {
+  const P = g => { const a = new Float64Array(g.length * 2); g.forEach((p, i) => { const [x, y] = frame.toXY(p.lat, p.lon); a[2 * i] = x; a[2 * i + 1] = y; }); return a; };
+  const out = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [] };
+  const rings = members => assemble(members.filter(m => m.type === 'way' && m.geometry).map(m => ({ g: m.geometry, inner: m.role === 'inner' })));
+  for (const e of els) {
+    const t = e.tags || {};
+    let polys = null;
+    if (e.type === 'way' && e.geometry) {
+      const g = e.geometry, closed = g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
+      if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g) }); continue; }
+      if (t.waterway && /^(river|stream|canal)$/.test(t.waterway)) {
+        if (t.tunnel !== 'yes' && t.tunnel !== 'culvert' && (t.waterway === 'river' || t.name)) out.wlines.push({ k: t.waterway, p: P(g) });
+        continue;
+      }
+      if (closed) polys = [{ outer: true, p: P(g) }];
+    } else if (e.type === 'relation' && e.members) {
+      polys = rings(e.members).map(r => ({ outer: !r.inner, p: P(r.g) }));
+    }
+    if (!polys || !polys.length) continue;
+    if (t.natural === 'water' || t.waterway === 'riverbank') { if (!/^(wastewater|basin)$/.test(t.water || '')) out.wareas.push(polys); }
+    else if (t.landuse === 'forest' || t.natural === 'wood') out.forest.push(polys);
+    else if (t.landuse) out.settl.push(polys);
+    else if (t.building) out.bld.push(polys);
+  }
+  return out;
+}
+
+function assemble(ways) {
+  const key = p => p.lat.toFixed(7) + ',' + p.lon.toFixed(7);
+  const rs = []; const pool = ways.map(w => ({ g: w.g.slice(), inner: w.inner }));
+  while (pool.length) {
+    const cur = pool.shift(); let ring = cur.g; let grown = true;
+    while (grown && key(ring[0]) !== key(ring[ring.length - 1])) {
+      grown = false;
+      for (let i = 0; i < pool.length; i++) {
+        const w = pool[i].g, a = key(ring[0]), z = key(ring[ring.length - 1]);
+        if (key(w[0]) === z) ring = ring.concat(w.slice(1));
+        else if (key(w[w.length - 1]) === z) ring = ring.concat(w.slice().reverse().slice(1));
+        else if (key(w[w.length - 1]) === a) ring = w.slice(0, -1).concat(ring);
+        else if (key(w[0]) === a) ring = w.slice().reverse().slice(0, -1).concat(ring);
+        else continue;
+        pool.splice(i, 1); grown = true; break;
+      }
+    }
+    if (ring.length >= 4 && key(ring[0]) === key(ring[ring.length - 1])) rs.push({ g: ring, inner: cur.inner });
+  }
+  return rs;
+}

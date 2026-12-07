@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stufenkarten-Generator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 26h28L20 8l-5 8-3-4z' fill='%23324a5f'/></svg>">
+<style>
+/* Werkzeug-Oberfläche: links Einstellungen, rechts Bühne (Karte / 3D) */
+:root{color-scheme:light dark;--bg:light-dark(#efede8,#15171a);--panel:light-dark(#fbfaf7,#1d2024);--ink:light-dark(#1c1e21,#ecebe7);--mute:light-dark(#62666c,#a1a5ab);--line:light-dark(#dcd8d0,#30343a);--acc:#2f6f5e;--warn:#b5532f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(300px,380px) 1fr;grid-template-rows:auto 1fr;overflow:hidden}
+header{grid-column:1/-1;display:flex;gap:16px;align-items:baseline;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:20px;margin:0;font-weight:750;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute);font-size:13px}
+aside{overflow:auto;padding:6px 16px 40px;border-right:1px solid var(--line);background:var(--panel)}
+section{border-bottom:1px solid var(--line);padding:12px 0}
+section:last-child{border-bottom:0}
+h2{font-size:13px;margin:4px 0 10px;text-transform:none;color:var(--mute);font-weight:650}
+h2 b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--panel);font-size:12px;margin-right:6px}
+label.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;margin:8px 0;font-size:14px}
+label.row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc)}
+label.row output{font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px}
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.sub{margin-left:26px}
+input[type=search],select{width:100%;font:inherit;font-size:15px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:light-dark(#fff,#24282d);color:var(--ink)}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:light-dark(#fff,#262a2f);color:var(--ink);border-radius:8px;padding:9px 12px;min-height:40px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:650}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.results{list-style:none;margin:6px 0 0;padding:0;max-height:160px;overflow:auto}
+.results li button{width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px;min-height:34px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;border:0;border-radius:0;min-height:34px;font-size:13px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.pals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.pal{display:grid;gap:5px;text-align:left;padding:7px 8px;font-size:12.5px}
+.pal[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:-1px}
+.sw{display:flex;gap:2px}.sw i{flex:1;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.15)}
+.roles{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;margin-top:10px;font-size:13.5px}
+.roles i{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.2)}
+.roles select{padding:5px 6px;font-size:13px}
+.stats{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:13.5px}
+.stats span:nth-child(2n){text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--acc)}.bad{color:var(--warn)}
+.note{font-size:12.5px;color:var(--mute);margin:8px 0 0}
+main{position:relative;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
+.tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);align-items:center}
+.tabs .seg{width:auto}.tabs .seg button{flex:none;padding:0 16px;white-space:nowrap}
+#status{margin-left:auto;font-size:13px;color:var(--mute)}
+.stage{position:relative;overflow:hidden}
+#map{position:absolute;inset:0;background:#dcdad4;cursor:grab;touch-action:none;user-select:none}
+#map img{position:absolute;width:256px;height:256px;pointer-events:none}
+#sq{position:absolute;border:2px solid #d2412a;box-shadow:0 0 0 9999px rgba(20,20,20,.28);pointer-events:none}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:4px}
+.zoom button{width:38px;padding:0;font-size:18px}
+.attr{position:absolute;right:0;bottom:0;font-size:11px;background:rgba(255,255,255,.8);color:#333;padding:2px 6px}
+.attr a{color:#333}
+#view{position:absolute;inset:0;display:none}
+#view canvas{width:100%;height:100%;display:block;touch-action:none}
+#prog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;min-width:260px;display:none;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+#prog div{height:6px;background:var(--line);border-radius:3px;margin-top:10px;overflow:hidden}#prog i{display:block;height:100%;background:var(--acc);width:0}
+.hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);background:color-mix(in srgb,var(--panel) 85%,transparent);padding:3px 8px;border-radius:6px}
+@media(max-width:820px){body{grid-template-columns:1fr;grid-template-rows:auto 55vh 1fr;overflow:auto}main{grid-row:2}aside{grid-row:3;border-right:0}}
+</style>
+</head>
+<body>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca</p></header>
+<aside>
+  <section id="s1">
+    <h2><b>1</b>Ausschnitt</h2>
+    <form id="sform"><input id="q" type="search" placeholder="Ort suchen, z. B. Wuppertal Cronenberg" autocomplete="off"></form>
+    <ul class="results" id="res"></ul>
+    <label class="row">Kantenlänge <output id="o_side"></output><input id="side" type="range" min="1" max="40" step="0.5" value="20"></label>
+    <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (nur bis 10 km)</label></div>
+    <div class="btns"><button class="pri" id="load">Daten laden</button></div>
+    <p class="note">Karte verschieben, bis das rote Quadrat den Ausschnitt zeigt.</p>
+  </section>
+  <section id="s2">
+    <h2><b>2</b>Gelände</h2>
+    <label class="row">Druckgröße <output id="o_model"></output><input id="model" type="range" min="60" max="256" step="2" value="220"></label>
+    <label class="row">Stufenanzahl <output id="o_levels"></output><input id="levels" type="range" min="3" max="20" step="1" value="9"></label>
+    <div class="seg" id="dist"><button data-v="equal" aria-pressed="true">gleiche Höhenschritte</button><button data-v="area" aria-pressed="false">gleiche Fläche je Stufe</button></div>
+    <label class="row">Stufenhöhe <output id="o_step"></output><input id="step" type="range" min="0.4" max="3" step="0.2" value="1.2"></label>
+    <label class="row">Sockel <output id="o_base"></output><input id="base" type="range" min="0.8" max="4" step="0.2" value="1.6"></label>
+    <label class="row">Glättung <output id="o_smooth"></output><input id="smooth" type="range" min="0" max="200" step="10" value="60"></label>
+    <label class="row">Kleinste Terrasse <output id="o_island"></output><input id="island" type="range" min="0" max="20" step="1" value="4"></label>
+    <label class="row">Detail <output id="o_detail"></output><input id="detail" type="range" min="0.15" max="0.4" step="0.05" value="0.25"></label>
+  </section>
+  <section id="s3">
+    <h2><b>3</b>Kartenteile</h2>
+    <div class="chk"><input type="checkbox" id="sh_forest" checked><label for="sh_forest">Wald</label></div>
+    <div class="chk"><input type="checkbox" id="sh_settl" checked><label for="sh_settl">Siedlung</label></div>
+    <div class="chk"><input type="checkbox" id="sh_water" checked><label for="sh_water">Gewässer</label></div>
+    <div class="chk sub"><input type="checkbox" id="streams" checked><label for="streams">benannte Bäche</label></div>
+    <div class="chk sub"><input type="checkbox" id="snap" checked><label for="snap">Wasser auf den Talboden legen</label></div>
+    <div class="chk"><input type="checkbox" id="sh_road" checked><label for="sh_road">Straßen</label></div>
+    <div class="chk sub"><input type="checkbox" id="rc_main" checked><label for="rc_main">Haupt (Autobahn, Bundes-, Landstraße)</label></div>
+    <div class="chk sub"><input type="checkbox" id="rc_mid" checked><label for="rc_mid">Kreis- und Verbindungsstraßen</label></div>
+    <div class="chk sub"><input type="checkbox" id="rc_minor"><label for="rc_minor">Wohnstraßen</label></div>
+    <div class="chk sub"><input type="checkbox" id="mainsep"><label for="mainsep">Hauptstraßen in eigener Farbe</label></div>
+    <label class="row">Splitter entfernen unter <output id="o_sliver"></output><input id="sliver" type="range" min="0" max="2" step="0.1" value="0.6"></label>
+    <label class="row">Einlegetiefe <output id="o_inlay"></output><input id="inlay" type="range" min="0.2" max="0.8" step="0.2" value="0.4"></label>
+  </section>
+  <section id="s4">
+    <h2><b>4</b>Farben</h2>
+    <div class="pals" id="pals"></div>
+    <div class="roles" id="roles"></div>
+    <p class="note" id="amsnote"></p>
+  </section>
+  <section id="s5">
+    <h2><b>5</b>Prüfung &amp; Export</h2>
+    <div class="stats" id="stats"><span>Noch nichts berechnet</span><span></span></div>
+    <div class="btns" style="margin-top:12px"><button class="pri" id="x3mf" disabled>3MF (Bambu / Orca)</button><button id="xstl" disabled>STL-Paket</button><button id="xsvg" disabled>SVG-Ebenen</button></div>
+    <p class="note">3MF: ein Objekt, ein Teil pro Farbe. In Bambu Studio jedem Teil seinen AMS-Slot zuweisen. Daten: © OpenStreetMap-Mitwirkende (ODbL), Höhen: AWS Terrain Tiles (Mapzen).</p>
+  </section>
+</aside>
+<main>
+  <div class="tabs"><div class="seg" id="tab"><button data-v="map" aria-pressed="true">Karte</button><button data-v="view" aria-pressed="false" style="white-space:nowrap">3D-Vorschau</button></div><span id="status"></span></div>
+  <div class="stage" id="stage">
+    <div id="map"><div id="tiles"></div><div id="sq"></div>
+      <div class="zoom"><button id="zin" aria-label="Hineinzoomen">+</button><button id="zout" aria-label="Herauszoomen">−</button></div>
+      <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</div></div>
+    <div id="view"><span class="hint">Ziehen = drehen · Scrollen = zoomen · Rechtsklick = verschieben</span></div>
+    <div id="prog"><span id="ptxt">…</span><div><i id="pbar"></i></div></div>
+  </div>
+</main>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

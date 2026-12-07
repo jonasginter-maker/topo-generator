@@ -1,0 +1,367 @@
+// Topo-Generator – Rechenkern (Raster, Stufen, Kartenteile, wasserdichte Netze)
+// Grid convention: W x H cells, row 0 = north, index i = r*W + c.
+
+// ---------------------------------------------------------------- raster helpers
+export function boxBlur(src, W, H, rad) {
+  if (rad < 1) return Float32Array.from(src);
+  const tmp = new Float32Array(W * H), out = new Float32Array(W * H), n = 2 * rad + 1;
+  for (let r = 0; r < H; r++) {
+    let s = 0; const o = r * W;
+    for (let k = -rad; k <= rad; k++) s += src[o + Math.min(W - 1, Math.max(0, k))];
+    for (let c = 0; c < W; c++) {
+      tmp[o + c] = s / n;
+      s += src[o + Math.min(W - 1, c + rad + 1)] - src[o + Math.max(0, c - rad)];
+    }
+  }
+  for (let c = 0; c < W; c++) {
+    let s = 0;
+    for (let k = -rad; k <= rad; k++) s += tmp[Math.min(H - 1, Math.max(0, k)) * W + c];
+    for (let r = 0; r < H; r++) {
+      out[r * W + c] = s / n;
+      s += tmp[Math.min(H - 1, r + rad + 1) * W + c] - tmp[Math.max(0, r - rad) * W + c];
+    }
+  }
+  return out;
+}
+// ~Gaussian via 3 box passes
+export function gauss(src, W, H, sigma) {
+  if (sigma < 0.5) return Float32Array.from(src);
+  const rad = Math.max(1, Math.round(Math.sqrt(12 * sigma * sigma / 3 + 1) / 2));
+  let a = boxBlur(src, W, H, rad); a = boxBlur(a, W, H, rad); return boxBlur(a, W, H, rad);
+}
+
+// binary morphology (8-neighbourhood), optional "same" grid: only cells with equal same[] count as neighbours
+export function erode(m, W, H, it = 1, same = null) {
+  let a = m;
+  for (let t = 0; t < it; t++) {
+    const b = new Uint8Array(W * H);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const i = r * W + c; if (!a[i]) continue;
+      let ok = 1;
+      for (let dr = -1; dr <= 1 && ok; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue;
+        const j = rr * W + cc;
+        if (!a[j] || (same && same[j] !== same[i])) { ok = 0; break; }
+      }
+      b[i] = ok;
+    }
+    a = b;
+  }
+  return a;
+}
+export function dilate(m, W, H, it = 1, limit = null, same = null) {
+  let a = m;
+  for (let t = 0; t < it; t++) {
+    const b = Uint8Array.from(a);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const i = r * W + c; if (a[i]) continue;
+      if (limit && !limit[i]) continue;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue;
+        const j = rr * W + cc;
+        if (a[j] && (!same || same[j] === same[i])) { b[i] = 1; dr = 2; break; }
+      }
+    }
+    a = b;
+  }
+  return a;
+}
+// connected components (4-neighbourhood), keep those >= minCells; same[] restricts connectivity
+export function cleanSmall(m, W, H, minCells, same = null) {
+  if (minCells <= 1) return m;
+  const lab = new Int32Array(W * H).fill(-1), out = Uint8Array.from(m), stack = new Int32Array(W * H);
+  for (let s = 0; s < W * H; s++) {
+    if (!m[s] || lab[s] >= 0) continue;
+    let top = 0, n = 0; stack[top++] = s; lab[s] = s; const members = [];
+    while (top) {
+      const i = stack[--top]; members.push(i); n++;
+      const r = (i / W) | 0, c = i - r * W;
+      const nb = [c > 0 ? i - 1 : -1, c < W - 1 ? i + 1 : -1, r > 0 ? i - W : -1, r < H - 1 ? i + W : -1];
+      for (const j of nb) if (j >= 0 && m[j] && lab[j] < 0 && (!same || same[j] === same[i])) { lab[j] = s; stack[top++] = j; }
+    }
+    if (n < minCells) for (const i of members) out[i] = 0;
+  }
+  return out;
+}
+export function minFilter(a, W, H, rad) {
+  let cur = Int32Array.from(a);
+  for (let t = 0; t < rad; t++) {
+    const nx = Int32Array.from(cur);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      let v = cur[r * W + c];
+      if (c > 0) v = Math.min(v, cur[r * W + c - 1]); if (c < W - 1) v = Math.min(v, cur[r * W + c + 1]);
+      if (r > 0) v = Math.min(v, cur[(r - 1) * W + c]); if (r < H - 1) v = Math.min(v, cur[(r + 1) * W + c]);
+      nx[r * W + c] = v;
+    }
+    cur = nx;
+  }
+  return cur;
+}
+
+// raise cells so no 2x2 block is a height checkerboard (prevents non-manifold edges)
+export function fixChecker(code, W, H) {
+  const c = Int32Array.from(code);
+  for (let it = 0; it < 200; it++) {
+    let changed = 0;
+    for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
+      const i = r * W + q, A = c[i], B = c[i + 1], C = c[i + W], D = c[i + W + 1];
+      if (Math.min(A, D) > Math.max(B, C)) { c[i + 1] = Math.max(B, Math.min(A, D)); changed++; }
+      else if (Math.min(B, C) > Math.max(A, D)) { c[i] = Math.max(A, Math.min(B, C)); changed++; }
+    }
+    if (!changed) return c;
+  }
+  return c;
+}
+// remove feature cells that touch another same-level feature cell only diagonally
+export function dropDiagonals(f, lev, W, H) {
+  const g = Uint8Array.from(f);
+  for (let it = 0; it < 50; it++) {
+    let ch = 0;
+    for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
+      const i = r * W + q, a = g[i], b = g[i + 1], c = g[i + W], d = g[i + W + 1];
+      const la = lev[i], lb = lev[i + 1], lc = lev[i + W], ld = lev[i + W + 1];
+      if (a && d && la === ld && !(b && lb === la) && !(c && lc === la)) { g[i + W + 1] = 0; ch++; }
+      else if (b && c && lb === lc && !(a && la === lb) && !(d && ld === lb)) { g[i + W] = 0; ch++; }
+    }
+    if (!ch) break;
+  }
+  return g;
+}
+
+// ---------------------------------------------------------------- terrain levels
+export function computeLevels(dem, W, H, p) {
+  const cell = p.cellM;
+  const sm = gauss(dem, W, H, p.smoothM / cell);
+  let zmin = Infinity, zmax = -Infinity;
+  for (const v of sm) { if (v < zmin) zmin = v; if (v > zmax) zmax = v; }
+  const N = Math.max(2, p.levels | 0);
+  let th = [];
+  if (p.distribution === 'area') {
+    const s = Float32Array.from(sm).sort();
+    for (let k = 1; k < N; k++) th.push(s[Math.min(s.length - 1, Math.floor(s.length * k / N))]);
+  } else {
+    for (let k = 1; k < N; k++) th.push(zmin + (zmax - zmin) * k / N);
+  }
+  const raw = new Int32Array(W * H);
+  for (let i = 0; i < W * H; i++) { let k = 0; while (k < th.length && sm[i] >= th[k]) k++; raw[i] = k; }
+  // nested cleaning of terrace islands / holes
+  const minC = Math.max(1, Math.round(p.minIslandMM2 / (p.pxMM * p.pxMM)));
+  let prev = new Uint8Array(W * H).fill(1); const acc = new Int32Array(W * H);
+  for (let k = 1; k < N; k++) {
+    let m = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) m[i] = raw[i] >= k && prev[i] ? 1 : 0;
+    m = dilate(erode(m, W, H, 1), W, H, 1, prev);
+    m = cleanSmall(m, W, H, minC);
+    // fill small holes inside prev
+    const holes = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) holes[i] = prev[i] && !m[i] ? 1 : 0;
+    const bigHoles = cleanSmall(holes, W, H, minC);
+    for (let i = 0; i < W * H; i++) m[i] = prev[i] && !bigHoles[i] ? 1 : 0;
+    let any = 0; for (let i = 0; i < W * H; i++) if (m[i]) { any = 1; break; }
+    if (!any) break;
+    for (let i = 0; i < W * H; i++) acc[i] += m[i];
+    prev = m;
+  }
+  return { lev: fixChecker(acc, W, H), sm, zmin, zmax, th };
+}
+
+// ---------------------------------------------------------------- features
+// masks: {forest, settl, water, road, main} Uint8Array; returns cleaned masks + final lev
+export function arrangeFeatures(lev0, masks, W, H, p) {
+  let lev = Int32Array.from(lev0);
+  const N = W * H, px = p.pxMM;
+  const and = (a, b) => { const o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = a[i] && b[i] ? 1 : 0; return o; };
+  const not = a => { const o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = a[i] ? 0 : 1; return o; };
+  const minF = Math.max(2, Math.round((p.minLineMM / px) ** 2));
+  let { forest, settl, water, road, main } = masks;
+  // water on the valley floor
+  if (p.snapWater) {
+    const rad = Math.max(1, Math.round(p.snapMM / px));
+    const floor = minFilter(lev, W, H, rad);
+    const halo = dilate(water, W, H, 1);
+    for (let i = 0; i < N; i++) if (halo[i]) lev[i] = Math.min(lev[i], floor[i]);
+    lev = fixChecker(lev, W, H);
+  }
+  // priorities: road > water > settlement > forest
+  water = cleanSmall(and(water, not(road)), W, H, minF);
+  road = cleanSmall(road, W, H, minF);
+  settl = and(settl, and(not(road), not(water)));
+  forest = and(forest, and(not(road), and(not(water), not(settl))));
+  // per-terrace sliver cleanup for area features (settlement, forest)
+  const sl = Math.max(1, Math.round(p.sliverMM / px / 2));
+  const minA = Math.max(minF, Math.round(p.minAreaMM2 / (px * px)));
+  const terr = (m) => {
+    let o = erode(m, W, H, sl, lev);
+    o = dilate(o, W, H, sl, m, lev);
+    return cleanSmall(o, W, H, minA, lev);
+  };
+  if (p.cleanAreas) { if (!p.useBuildings) settl = terr(settl); forest = terr(forest); }
+  main = and(main, road);
+  const minor = and(road, not(main));
+  // colour groups: role -> group key; roles with the body colour get no inlay
+  const roleMask = { forest, settl, water, road: minor, main };
+  const keys = [...new Set(Object.keys(roleMask).filter(k => p.colors[k] && p.colors[k] !== p.colors.body).map(k => p.colors[k]))];
+  let G = keys.map(key => { const m = new Uint8Array(N); for (const [k, rm] of Object.entries(roleMask)) if (p.colors[k] === key) for (let i = 0; i < N; i++) if (rm[i]) m[i] = 1; return m; });
+  for (let it = 0; it < 10; it++) {
+    G = G.map(m => dropDiagonals(m, lev, W, H));
+    const code0 = new Int32Array(N);
+    for (let i = 0; i < N; i++) { let f = 0; for (const m of G) if (m[i]) { f = 1; break; } code0[i] = lev[i] * 2 + (f ? 0 : 1); }
+    const code = fixChecker(code0, W, H);
+    let same = 1;
+    for (let i = 0; i < N; i++) { if (code[i] !== code0[i]) same = 0; lev[i] = code[i] >> 1; if (code[i] & 1) for (const m of G) m[i] = 0; }
+    if (same) break;
+  }
+  const groups = {}; keys.forEach((k, n) => { groups[k] = G[n]; });
+  // class grid for SVG / info (after cleanup)
+  const cls = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    let f = 0; for (const m of G) if (m[i]) { f = 1; break; }
+    cls[i] = main[i] ? 5 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+    if (!f && p.colors[['body', 'forest', 'settl', 'water', 'road', 'main'][cls[i]]] !== p.colors.body) cls[i] = 0;
+  }
+  return { lev, groups, cls };
+}
+
+// ---------------------------------------------------------------- mesh
+// Watertight mesh of per-cell columns [B,T] (int z units). Cells with T<=B are empty.
+// Faces of equal height are merged along rows; vertices only where needed (no T-junctions).
+export function columnMesh(B, T, W, H, pxMM, zUnitMM, flatBottom = false) {
+  const valid = i => T[i] > B[i];
+  const vmap = new Map(); const pos = []; const idx = [];
+  const ZK = 8192;
+  const V = (c, r, z) => {
+    const k = (r * (W + 1) + c) * ZK + z;
+    let v = vmap.get(k);
+    if (v === undefined) { v = pos.length / 3; vmap.set(k, v); pos.push(c * pxMM, (H - r) * pxMM, z * zUnitMM); }
+    return v;
+  };
+  const tri = (a, b, c) => { if (a !== b && b !== c && a !== c) idx.push(a, b, c); };
+  const key = i => valid(i) ? B[i] * ZK + T[i] : -1;
+  // run boundaries per row
+  const bnd = new Array(H);
+  for (let r = 0; r < H; r++) {
+    const a = [0];
+    for (let c = 1; c < W; c++) if (key(r * W + c) !== key(r * W + c - 1)) a.push(c);
+    a.push(W); bnd[r] = a;
+  }
+  const merge = (a, b) => { const o = []; let i = 0, j = 0; while (i < a.length || j < b.length) { const v = j >= b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++]; if (o[o.length - 1] !== v) o.push(v); } return o; };
+  const line = new Array(H + 1);
+  for (let l = 0; l <= H; l++) line[l] = l === 0 ? bnd[0] : l === H ? bnd[H - 1] : merge(bnd[l - 1], bnd[l]);
+  const sub = (arr, x0, x1) => { const o = []; for (const x of arr) if (x >= x0 && x <= x1) o.push(x); return o; };
+  // horizontal faces
+  for (let r = 0; r < H; r++) {
+    const b = bnd[r];
+    for (let s = 0; s < b.length - 1; s++) {
+      const x0 = b[s], x1 = b[s + 1], i = r * W + x0;
+      if (!valid(i)) continue;
+      const A = sub(line[r], x0, x1), Bc = sub(line[r + 1], x0, x1);
+      const faces = flatBottom ? [[T[i], true]] : [[T[i], true], [B[i], false]];
+      for (const [z, up] of faces) {
+        let p = 0, q = 0;
+        while (p < A.length - 1 || q < Bc.length - 1) {
+          if (q < Bc.length - 1 && (p === A.length - 1 || Bc[q + 1] <= A[p + 1])) {
+            const t = [V(Bc[q], r + 1, z), V(Bc[q + 1], r + 1, z), V(A[p], r, z)];
+            up ? tri(t[0], t[1], t[2]) : tri(t[0], t[2], t[1]); q++;
+          } else {
+            const t = [V(A[p], r, z), V(Bc[q], r + 1, z), V(A[p + 1], r, z)];
+            up ? tri(t[0], t[1], t[2]) : tri(t[0], t[2], t[1]); p++;
+          }
+        }
+      }
+    }
+  }
+  // corner z-sets
+  const zset = (ci, cj) => {
+    const s = [];
+    for (const [rr, cc] of [[ci - 1, cj - 1], [ci - 1, cj], [ci, cj - 1], [ci, cj]]) {
+      if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue;
+      const i = rr * W + cc; if (valid(i)) { s.push(B[i], T[i]); }
+    }
+    return s;
+  };
+  const diff = (a, b) => {
+    if (!a) return []; if (!b) return [a];
+    const o = [];
+    if (a[0] < b[0]) o.push([a[0], Math.min(a[1], b[0])]);
+    if (a[1] > b[1]) o.push([Math.max(a[0], b[1]), a[1]]);
+    return o.filter(x => x[1] > x[0]);
+  };
+  const strip = (pc, pr, qc, qr, sp, sq, lo, hi) => {
+    const A = [...new Set([...sp, lo, hi].filter(z => z >= lo && z <= hi))].sort((x, y) => x - y);
+    const Q = [...new Set([...sq, lo, hi].filter(z => z >= lo && z <= hi))].sort((x, y) => x - y);
+    let i = 0, j = 0;
+    while (i < A.length - 1 || j < Q.length - 1) {
+      if (j < Q.length - 1 && (i === A.length - 1 || Q[j + 1] <= A[i + 1])) { tri(V(pc, pr, A[i]), V(qc, qr, Q[j]), V(qc, qr, Q[j + 1])); j++; }
+      else { tri(V(pc, pr, A[i]), V(qc, qr, Q[j]), V(pc, pr, A[i + 1])); i++; }
+    }
+  };
+  const iv = (r, c) => { if (r < 0 || c < 0 || r >= H || c >= W) return null; const i = r * W + c; return valid(i) ? [B[i], T[i]] : null; };
+  const eq = (a, b) => (!a && !b) || (a && b && a[0] === b[0] && a[1] === b[1]);
+  // vertical walls x = c, per row
+  for (let r = 0; r < H; r++) for (let c = 0; c <= W; c++) {
+    const L = iv(r, c - 1), R = iv(r, c);
+    if (eq(L, R)) continue;
+    const kN = zset(r, c), kS = zset(r + 1, c);
+    for (const [lo, hi] of diff(L, R)) strip(c, r + 1, c, r, kS, kN, lo, hi);   // faces +x
+    for (const [lo, hi] of diff(R, L)) strip(c, r, c, r + 1, kN, kS, lo, hi);   // faces -x
+  }
+  // horizontal walls along line r, merged segments
+  for (let r = 0; r <= H; r++) {
+    const xs = line[r];
+    for (let s = 0; s < xs.length - 1; s++) {
+      const xa = xs[s], xb = xs[s + 1];
+      const Up = iv(r - 1, xa), Dn = iv(r, xa);
+      if (eq(Up, Dn)) continue;
+      const kW = zset(r, xa), kE = zset(r, xb);
+      for (const [lo, hi] of diff(Up, Dn)) strip(xa, r, xb, r, kW, kE, lo, hi);   // faces -y
+      for (const [lo, hi] of diff(Dn, Up)) strip(xb, r, xa, r, kE, kW, lo, hi);   // faces +y
+    }
+  }
+  if (flatBottom) {
+    // perimeter vertices at z=0 in CCW order (seen from above): south edge W->E, east S->N, north E->W, west N->S
+    const per = [];
+    for (const x of line[H]) if (x < W) per.push([x, H]);
+    for (let r = H; r > 0; r--) per.push([W, r]);
+    for (const x of [...line[0]].reverse()) if (x > 0) per.push([x, 0]);
+    for (let r = 0; r < H; r++) per.push([0, r]);
+    const ctr = pos.length / 3; pos.push(W * pxMM / 2, H * pxMM / 2, 0);
+    for (let k = 0; k < per.length; k++) {
+      const a = per[k], b = per[(k + 1) % per.length];
+      tri(ctr, V(b[0], b[1], 0), V(a[0], a[1], 0));
+    }
+  }
+  return { pos: new Float32Array(pos), idx: new Uint32Array(idx) };
+}
+
+// edge check: every undirected edge used exactly twice, in opposite directions
+export function checkMesh(m) {
+  const cnt = new Map(); const n = m.idx.length / 3; let bad = 0;
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
+    const a = m.idx[t * 3 + k], b = m.idx[t * 3 + (k + 1) % 3];
+    const key = a * 4294967296 + b; cnt.set(key, (cnt.get(key) || 0) + 1);
+  }
+  for (const [key, v] of cnt) {
+    const a = Math.floor(key / 4294967296), b = key - a * 4294967296;
+    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) bad++;
+  }
+  return { tris: n, badEdges: bad };
+}
+
+// ---------------------------------------------------------------- build all parts (one mesh per filament colour)
+export function buildParts(lev, groups, W, H, p) {
+  const N = W * H, u = mm => Math.round(mm * 10);  // 0.1 mm units
+  const ztop = new Int32Array(N);
+  for (let i = 0; i < N; i++) ztop[i] = u(p.baseMM) + lev[i] * u(p.stepMM);
+  const inl = u(p.inlayMM), feat = new Uint8Array(N);
+  for (const m of Object.values(groups)) for (let i = 0; i < N; i++) if (m[i]) feat[i] = 1;
+  const B0 = new Int32Array(N), T0 = new Int32Array(N);
+  for (let i = 0; i < N; i++) T0[i] = ztop[i] - (feat[i] ? inl : 0);
+  const parts = { [p.colors.body]: columnMesh(B0, T0, W, H, p.pxMM, 0.1, true) };
+  for (const [k, m] of Object.entries(groups)) {
+    const Bk = new Int32Array(N), Tk = new Int32Array(N);
+    for (let i = 0; i < N; i++) if (m[i]) { Bk[i] = ztop[i] - inl; Tk[i] = ztop[i]; }
+    parts[k] = columnMesh(Bk, Tk, W, H, p.pxMM, 0.1, false);
+  }
+  return parts;
+}

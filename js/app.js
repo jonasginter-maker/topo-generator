@@ -1,0 +1,237 @@
+import * as THREE from 'three';
+import { OrbitControls } from '../vendor/OrbitControls.js';
+import { geocode } from './data.js';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js';
+
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
+
+// ---------------------------------------------------------------- filaments & palettes (Bambu PLA Matte, offizielle Hex-Werte)
+const FIL = { 'Ivory White': '#FFFFFF', 'Latte Brown': '#D3B7A7', 'Desert Tan': '#E8DBB7', 'Ash Gray': '#9B9EA0', 'Lilac Purple': '#AE96D4',
+  'Sakura Pink': '#E8AFCF', 'Mandarin Orange': '#F99963', 'Lemon Yellow': '#F7D959', 'Scarlet Red': '#DE4343', 'Dark Red': '#BB3D43',
+  'Dark Brown': '#7D6556', 'Dark Green': '#68724D', 'Grass Green': '#61C680', 'Ice Blue': '#A3D8E1', 'Marine Blue': '#0078BF',
+  'Dark Blue': '#042F56', 'Charcoal': '#1A1A1A', 'Pastellmint (Fremdmarke)': '#BFE6CF' };
+const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen']];
+const PALS = [
+  ['Schwarzplan', { body: 'Ivory White', forest: 'Ash Gray', settl: 'Charcoal', water: 'Ice Blue', road: 'Charcoal', main: 'Charcoal' }],
+  ['Kupfer-Nacht', { body: 'Dark Blue', forest: 'Charcoal', settl: 'Mandarin Orange', water: 'Ice Blue', road: 'Mandarin Orange', main: 'Mandarin Orange' }],
+  ['Lavendel', { body: 'Desert Tan', forest: 'Lilac Purple', settl: 'Sakura Pink', water: 'Ice Blue', road: 'Desert Tan', main: 'Desert Tan' }],
+  ['Sorbet', { body: 'Ivory White', forest: 'Pastellmint (Fremdmarke)', settl: 'Sakura Pink', water: 'Ice Blue', road: 'Ivory White', main: 'Ivory White' }],
+  ['Olive & Sand', { body: 'Desert Tan', forest: 'Dark Green', settl: 'Charcoal', water: 'Marine Blue', road: 'Charcoal', main: 'Charcoal' }],
+  ['Graphit', { body: 'Charcoal', forest: 'Dark Green', settl: 'Ash Gray', water: 'Ice Blue', road: 'Ash Gray', main: 'Ash Gray' }],
+  ['Erde & Rost', { body: 'Latte Brown', forest: 'Dark Green', settl: 'Dark Red', water: 'Ash Gray', road: 'Latte Brown', main: 'Latte Brown' }],
+  ['Tiefsee', { body: 'Dark Blue', forest: 'Marine Blue', settl: 'Ivory White', water: 'Ice Blue', road: 'Ivory White', main: 'Ivory White' }],
+  ['Moos & Kohle', { body: 'Dark Green', forest: 'Charcoal', settl: 'Desert Tan', water: 'Ice Blue', road: 'Desert Tan', main: 'Desert Tan' }],
+  ['Karte klassisch', { body: 'Desert Tan', forest: 'Grass Green', settl: 'Ash Gray', water: 'Ice Blue', road: 'Ivory White', main: 'Lemon Yellow' }],
+];
+let pal = { ...PALS[0][1] }, palName = PALS[0][0];
+
+// ---------------------------------------------------------------- state
+const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const status = t => { $('status').textContent = t; };
+const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
+const hideProg = () => { $('prog').style.display = 'none'; };
+
+// ---------------------------------------------------------------- slippy map
+const map = $('map'), tilesEl = $('tiles');
+const TS = 256, D2R = Math.PI / 180;
+const wx = (lon, z) => (lon + 180) / 360 * TS * 2 ** z;
+const wy = (lat, z) => (1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * TS * 2 ** z;
+const ilon = (x, z) => x / (TS * 2 ** z) * 360 - 180;
+const ilat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / (TS * 2 ** z); return 180 / Math.PI * Math.atan(Math.sinh(n)); };
+const imgs = new Map();
+function drawMap() {
+  const W = map.clientWidth, H = map.clientHeight, z = st.z;
+  const cx = wx(st.lon, z), cy = wy(st.lat, z), ox = cx - W / 2, oy = cy - H / 2;
+  const tx0 = Math.floor(ox / TS), tx1 = Math.floor((ox + W) / TS), ty0 = Math.floor(oy / TS), ty1 = Math.floor((oy + H) / TS);
+  const need = new Set(), n = 2 ** z;
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    if (ty < 0 || ty >= n) continue;
+    const k = `${z}/${tx}/${ty}`; need.add(k);
+    let im = imgs.get(k);
+    if (!im) { im = new Image(); im.alt = ''; im.src = `https://tile.openstreetmap.org/${z}/${((tx % n) + n) % n}/${ty}.png`; imgs.set(k, im); tilesEl.appendChild(im); }
+    im.style.left = (tx * TS - ox) + 'px'; im.style.top = (ty * TS - oy) + 'px';
+  }
+  for (const [k, im] of imgs) if (!need.has(k)) { im.remove(); imgs.delete(k); }
+  const mpp = 156543.03392 * Math.cos(st.lat * D2R) / 2 ** z, side = +$('side').value * 1000 / mpp, sq = $('sq');
+  sq.style.width = sq.style.height = side + 'px'; sq.style.left = (W - side) / 2 + 'px'; sq.style.top = (H - side) / 2 + 'px';
+}
+let drag = null;
+map.addEventListener('pointerdown', e => { if (e.target.closest('button,a')) return; drag = { x: e.clientX, y: e.clientY, cx: wx(st.lon, st.z), cy: wy(st.lat, st.z) }; map.setPointerCapture(e.pointerId); map.style.cursor = 'grabbing'; });
+map.addEventListener('pointermove', e => { if (!drag) return; const x = drag.cx - (e.clientX - drag.x), y = drag.cy - (e.clientY - drag.y); st.lon = ilon(x, st.z); st.lat = ilat(y, st.z); drawMap(); });
+map.addEventListener('pointerup', () => { drag = null; map.style.cursor = 'grab'; });
+map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+const zoomBy = d => { st.z = Math.max(3, Math.min(17, st.z + d)); drawMap(); };
+$('zin').onclick = () => zoomBy(1); $('zout').onclick = () => zoomBy(-1);
+new ResizeObserver(drawMap).observe(map);
+
+$('sform').onsubmit = async e => {
+  e.preventDefault(); const q = $('q').value.trim(); if (!q) return;
+  $('res').innerHTML = '<li class="note">Suche …</li>';
+  try {
+    const r = await geocode(q);
+    $('res').innerHTML = r.length ? '' : '<li class="note">Nichts gefunden</li>';
+    r.forEach(x => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = x.name; b.onclick = () => { st.lat = x.lat; st.lon = x.lon; st.z = 12; drawMap(); $('res').innerHTML = ''; }; li.appendChild(b); $('res').appendChild(li); });
+  } catch (err) { $('res').innerHTML = ''; const li = document.createElement('li'); li.className = 'note'; li.textContent = err.message; $('res').appendChild(li); }
+};
+
+// ---------------------------------------------------------------- controls
+const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
+  island: v => v + ' mm²', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm' };
+for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
+$('side').addEventListener('input', () => { drawMap(); $('bld').disabled = +$('side').value > 10; if ($('bld').disabled) $('bld').checked = false; });
+let dist = 'equal';
+$('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep'];
+geomIds.forEach(id => $(id).addEventListener('change', rebuild));
+$('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
+function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') resize(); else drawMap(); }
+
+function params() {
+  return {
+    modelMM: +$('model').value, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
+    smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
+    inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
+    useBuildings: st.buildings, colors: colorsParam(),
+    show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked },
+    roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
+  };
+}
+
+function colorsParam() {
+  const c = { body: pal.body };
+  if ($('sh_forest').checked) c.forest = pal.forest;
+  if ($('sh_settl').checked) c.settl = pal.settl;
+  if ($('sh_water').checked) c.water = pal.water;
+  if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
+  return c;
+}
+// partition of roles into colour groups; same partition => recolour only
+const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys(c).filter(j => c[j] === c[k]).sort().join('+')));
+// ---------------------------------------------------------------- worker
+$('load').onclick = () => {
+  if (st.busy) return;
+  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked;
+  showProg('Lade Daten …', 0);
+  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings });
+};
+let pending = false, timer = null;
+function rebuild() { if (!st.loaded) return; clearTimeout(timer); timer = setTimeout(() => { if (st.busy) { pending = true; return; } st.busy = true; st.seq++; showProg('Berechne …', 0); worker.postMessage({ type: 'build', p: params(), seq: st.seq }); }, 250); }
+worker.onmessage = e => {
+  const m = e.data;
+  if (m.type === 'progress') showProg(m.msg, m.f);
+  else if (m.type === 'loaded') {
+    st.loaded = true; st.busy = false; $('load').disabled = false;
+    status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}`);
+    setTab('view'); rebuild();
+  } else if (m.type === 'built') {
+    st.busy = false; hideProg(); st.built = m; showModel(m); stats(); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
+    if (pending) { pending = false; rebuild(); }
+  } else if (m.type === 'error') { st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); if (pending) { pending = false; rebuild(); } }
+};
+
+// ---------------------------------------------------------------- palettes
+const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && (k !== 'main' || $('mainsep').checked)); };
+function drawPals() {
+  $('pals').innerHTML = '';
+  PALS.forEach(([n, p]) => {
+    const b = document.createElement('button'); b.className = 'pal'; b.setAttribute('aria-pressed', n === palName);
+    const cols = [...new Set(ROLES.map(([k]) => p[k]))];
+    b.innerHTML = `<span></span><span class="sw">${cols.map(c => `<i style="background:${FIL[c]}"></i>`).join('')}</span>`;
+    b.firstChild.textContent = n; b.title = cols.join(', ');
+    b.onclick = () => { pal = { ...p }; palName = n; drawPals(); paletteChanged(); };
+    $('pals').appendChild(b);
+  });
+  $('roles').innerHTML = '';
+  for (const [k, l] of used()) {
+    const i = document.createElement('i'); i.style.background = FIL[pal[k]];
+    const s = document.createElement('select'); s.setAttribute('aria-label', l);
+    for (const f of Object.keys(FIL)) { const o = document.createElement('option'); o.value = f; o.textContent = `${l}: ${f}`; if (f === pal[k]) o.selected = true; s.appendChild(o); }
+    s.onchange = () => { pal[k] = s.value; palName = ''; drawPals(); paletteChanged(); };
+    $('roles').append(i, s);
+  }
+  const n = new Set(Object.values(colorsParam())).size;
+  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Gleiche Farbe = gleicher Slot.`;
+  $('amsnote').className = 'note ' + (n <= 4 ? 'ok' : 'bad');
+}
+
+// ---------------------------------------------------------------- 3D preview
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); view.prepend(renderer.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 1, 5000);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.49;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(-120, 220, -80); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(150, 60, 150); scene.add(fill);
+const group = new THREE.Group(); group.rotation.x = -Math.PI / 2; scene.add(group);
+function resize() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+(function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); })();
+const meshes = {};
+function showModel(m) {
+  const first = !group.children.length;
+  for (const k of Object.keys(meshes)) { group.remove(meshes[k]); meshes[k].geometry.dispose(); delete meshes[k]; }
+  const S = m.W * m.pxMM;
+  for (const [k, part] of Object.entries(m.parts)) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(part.pos, 3)); g.setIndex(new THREE.BufferAttribute(part.idx, 1));
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FIL[k] || '#888', flatShading: true, roughness: 0.92, metalness: 0 }));
+    mesh.position.set(-S / 2, -S / 2, 0); meshes[k] = mesh; group.add(mesh);
+  }
+  if (first) { cam.position.set(0, S * 1.25, S * 1.45); ctl.target.set(0, 0, 0); }
+  ctl.maxDistance = S * 4; drawPals();
+}
+function paletteChanged() {
+  if (!st.built) return;
+  const now = colorsParam(), old = st.built.colors;
+  if (partition(now) !== partition(old)) { rebuild(); return; }
+  // same grouping: rename parts to the new filament names and recolour
+  const ren = {}; for (const k of Object.keys(now)) ren[old[k]] = now[k];
+  const np = {}, nm = {}, ni = {};
+  for (const [k, v] of Object.entries(st.built.parts)) { np[ren[k] || k] = v; nm[ren[k] || k] = meshes[k]; ni[ren[k] || k] = st.built.info[k]; }
+  st.built.parts = np; st.built.info = ni; st.built.colors = now;
+  for (const k of Object.keys(meshes)) delete meshes[k];
+  for (const [k, me] of Object.entries(nm)) { if (!me) continue; meshes[k] = me; me.material.color.set(FIL[k]); }
+}
+function recolor() { for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[k] || '#888'); }
+
+function stats() {
+  const m = st.built, p = params(); if (!m) return;
+  let tris = 0, bad = 0; for (const v of Object.values(m.info)) { tris += v.tris; bad += v.badEdges; }
+  const scale = (+$('side').value * 1e6) / p.modelMM, exag = p.stepMM / ((m.zmax - m.zmin) / m.nlev * 1000 / scale);
+  const rows = [['Modell', `${p.modelMM} × ${p.modelMM} × ${fmt(p.baseMM + (m.nlev - 1) * p.stepMM)} mm`], ['Maßstab', '1:' + Math.round(scale).toLocaleString('de-DE')],
+    ['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m, ${m.nlev} Stufen`], ['Überhöhung', `ca. ${fmt(exag)}-fach`],
+    ['Dreiecke', tris.toLocaleString('de-DE')], ['Netzprüfung', bad ? `<b class="bad">${bad} Fehlerkanten</b>` : '<b class="ok">wasserdicht</b>']];
+  $('stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+}
+
+// ---------------------------------------------------------------- export
+function groups() {
+  const m = st.built, c = m.colors;
+  const keys = Object.keys(m.parts).sort((a, b) => (b === c.body) - (a === c.body));
+  return keys.map((k, i) => {
+    const roles = ROLES.filter(([r]) => c[r] === k).map(([, l]) => l);
+    return { name: `${i + 1} ${k} (${roles.join(', ')})`, file: `${i + 1}_${k.replace(/[^A-Za-z0-9]+/g, '_')}`, hex: FIL[k], mesh: m.parts[k] };
+  });
+}
+const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';
+function readme(gs) {
+  const p = params();
+  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${p.modelMM} mm · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio: alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+}
+function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+async function busyDo(label, fn) { showProg(label, null); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (e) { status('Export-Fehler: ' + e.message); } hideProg(); }
+$('x3mf').onclick = () => busyDo('Erzeuge 3MF …', async () => save(await threeMF(groups()), slug() + '.3mf'));
+$('xstl').onclick = () => busyDo('Erzeuge STL-Paket …', async () => { const gs = groups(); save(await zip([...gs.map(g => [g.file + '.stl', stl(g.mesh, g.name)]), ['LIESMICH.txt', new TextEncoder().encode(readme(gs))]]), slug() + '_stl.zip'); });
+$('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
+  const m = st.built, W = m.W, px = m.pxMM, S = W * px, N = W * m.H;
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}mm" height="${S}mm" viewBox="0 0 ${S} ${S}">\n`;
+  for (let k = 1; k < m.nlev; k++) { const mk = new Uint8Array(N); for (let i = 0; i < N; i++) mk[i] = m.lev[i] >= k; out += `<g id="stufe_${k}"><path fill="none" stroke="#000" stroke-width="0.1" d="${traceMask(mk, W, m.H, px)}"/></g>\n`; }
+  const cl = [[1, 'wald', 'forest'], [2, 'siedlung', 'settl'], [3, 'wasser', 'water'], [4, 'strassen', 'road'], [5, 'hauptstrassen', 'main']];
+  for (const [c, id, role] of cl) { const mk = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (m.cls[i] === c) { mk[i] = 1; any = 1; } if (any) out += `<g id="${id}"><path fill="${FIL[m.colors[role] || m.colors.body]}" fill-rule="evenodd" d="${traceMask(mk, W, m.H, px)}"/></g>\n`; }
+  save(new Blob([out + '</svg>'], { type: 'image/svg+xml' }), slug() + '_ebenen.svg');
+});
+
+drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');
