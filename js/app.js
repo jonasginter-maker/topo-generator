@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=12';
-import { geocode } from './data.js?v=12';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=12';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=13';
+import { geocode } from './data.js?v=13';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=13';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=12', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=13', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -115,7 +115,10 @@ $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.d
 const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
-$('rc_minor').addEventListener('change', () => { if ($('rc_minor').checked && st.loaded && !st.minorLoaded) status('Wohnstraßen sind noch nicht geladen – bitte „Daten laden“ erneut drücken.'); });
+$('rc_minor').addEventListener('change', () => {
+  if (!$('rc_minor').checked || !st.loaded || st.minorLoaded || st.busy) return;
+  st.busy = true; $('load').disabled = true; showProg('Lade Wohnstraßen …', 0.5); worker.postMessage({ type: 'minor' });
+});
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
 function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') resize(); else drawMap(); }
 
@@ -217,6 +220,7 @@ worker.onerror = e => { console.error('[topo] worker', e.message); status('Fehle
 worker.onmessage = e => {
   const m = e.data;
   if (m.type === 'progress') showProg(m.msg, m.f);
+  else if (m.type === 'minor') { st.minorLoaded = true; st.busy = false; $('load').disabled = false; hideProg(); status(`Wohnstraßen nachgeladen (${m.roads} Straßen gesamt)`); rebuild(); }
   else if (m.type === 'loaded') {
     st.loaded = true; st.busy = false; $('load').disabled = false;
     status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);

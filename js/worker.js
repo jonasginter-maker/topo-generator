@@ -1,6 +1,6 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=12';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=12';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify } from './data.js?v=13';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=13';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -16,6 +16,11 @@ self.onmessage = async e => {
   const m = e.data;
   try {
     if (m.type === 'model') { MODEL = m.model; return; }
+    if (m.type === 'minor') {
+      if (!S.frame) throw new Error('Noch keine Daten geladen');
+      await fetchMinor(S.frame, msg => prog(msg + ' …', 0.5), part => { for (const x of classify(part, S.frame).roads) S.feats.roads.push(x); });
+      post('minor', { roads: S.feats.roads.length }); return;
+    }
     if (m.type === 'load') {
       const frame = makeFrame(m.lat, m.lon, m.sideM);
       prog('Lade Höhendaten …', 0);

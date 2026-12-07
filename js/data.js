@@ -115,6 +115,10 @@ async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
   }
 }
 
+// residential streets on demand (when the box is ticked after loading)
+export async function fetchMinor(frame, progress, sink) {
+  await chunked('[out:json][timeout:120];way["highway"~"^(residential|living_street)$"]{bb};out geom;', frame.bbox(), 4, frame, 'Lade Wohnstraßen', progress, sink, new Set());
+}
 export async function fetchOSM(frame, opt, progress, sink) {
   const b = frame.bbox();
   // residential streets are most of the data in cities: only load them when wanted
