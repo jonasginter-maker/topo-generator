@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=20';
-import { geocode } from './data.js?v=20';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=20';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=21';
+import { geocode } from './data.js?v=21';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=21';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -22,35 +22,31 @@ const SERIES = {
 const FIL = Object.assign({}, ...Object.values(SERIES));
 const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
 const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['bridge', 'Brücken'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
-const P = (n, g, body, forest, settl, water, road, main) => [n, g, { body, forest, settl, water, road: road || body, main: main || road || body, rail: main || road || body }];
+// curated palettes: at most 4 filaments each (fits one AMS). Roads in the terrain colour read as white/light lanes between buildings.
+// P(name, group, terrain, forest/green, buildings/settlement, water, roads)  — rail + title follow the buildings colour
+const P = (n, g, body, forest, settl, water, road) => [n, g, { body, forest, settl, water, road: road || body, main: road || body, rail: settl, text: settl }];
+const GROUPS = ['Realistisch', 'Hell', 'Dunkel', 'Werder', 'Holz', 'Arty'];
 const PALS = [
-  P('Schwarzplan', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Charcoal'),
-  P('Schwarzplan pur', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Ivory White'),
-  P('Stadtplan grau', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Ash Gray'),
-  P('Olive & Sand', 'Grafisch', 'Desert Tan', 'Dark Green', 'Charcoal', 'Marine Blue', 'Charcoal'),
-  P('Graphit', 'Grafisch', 'Charcoal', 'Dark Green', 'Ash Gray', 'Ice Blue', 'Ash Gray'),
-  P('Gold & Schwarz', 'Grafisch', 'Charcoal', 'Charcoal', 'Gold', 'Silver', 'Gold'),
-  P('Kupfer-Nacht', 'Moody', 'Dark Blue', 'Charcoal', 'Mandarin Orange', 'Ice Blue', 'Mandarin Orange'),
-  P('Tiefsee', 'Moody', 'Dark Blue', 'Marine Blue', 'Ivory White', 'Ice Blue', 'Ivory White'),
-  P('Moos & Kohle', 'Moody', 'Dark Green', 'Charcoal', 'Desert Tan', 'Ice Blue', 'Desert Tan'),
-  P('Erde & Rost', 'Moody', 'Latte Brown', 'Dark Green', 'Dark Red', 'Ash Gray'),
-  P('Holz', 'Holz', 'White Oak', 'Classic Birch', 'Clay Brown', 'Black Walnut', 'White Oak'),
-  P('Holz & Wasser', 'Holz', 'Classic Birch', 'Black Walnut', 'White Oak', 'Ice Blue', 'White Oak'),
-  P('Nussbaum', 'Holz', 'Black Walnut', 'Rosewood', 'Ochre Yellow', 'White Oak', 'Ochre Yellow'),
-  P('Werder', 'Bremen', 'Mistletoe Green', 'Dark Green', 'Jade White', 'Ice Blue', 'Jade White'),
-  P('Speckflagge', 'Bremen', 'Ivory White', 'Ash Gray', 'Scarlet Red', 'Ice Blue', 'Scarlet Red'),
-  P('Hanse', 'Bremen', 'Dark Blue', 'Marine Blue', 'Ivory White', 'Ice Blue', 'Dark Red'),
-  P('Lavendel', 'Pastell', 'Desert Tan', 'Lilac Purple', 'Sakura Pink', 'Ice Blue'),
-  P('Sorbet', 'Pastell', 'Ivory White', 'Pastellmint (Fremdmarke)', 'Sakura Pink', 'Ice Blue'),
-  P('Sonnenuntergang', 'Pastell', 'Lilac Purple', 'Sakura Pink', 'Mandarin Orange', 'Ice Blue', 'Lemon Yellow'),
-  P('Karte klassisch', 'Karte', 'Desert Tan', 'Grass Green', 'Ash Gray', 'Ice Blue', 'Ivory White', 'Lemon Yellow'),
-  P('Pop', 'Karte', 'Yellow', 'Bambu Green', 'Red', 'Marine Blue', 'Jade White'),
+  P('Stadtplan', 'Realistisch', 'Desert Tan', 'Dark Green', 'Ash Gray', 'Ice Blue'),
+  P('Topo-Karte', 'Realistisch', 'Ivory White', 'Grass Green', 'Latte Brown', 'Ice Blue'),
+  P('Schwarzplan', 'Hell', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue'),
+  P('Papier', 'Hell', 'Ivory White', 'Desert Tan', 'Ash Gray', 'Ice Blue'),
+  P('Nacht', 'Dunkel', 'Charcoal', 'Dark Green', 'Ivory White', 'Marine Blue'),
+  P('Graphit', 'Dunkel', 'Charcoal', 'Ash Gray', 'Ivory White', 'Ice Blue'),
+  P('Werder', 'Werder', 'Mistletoe Green', 'Dark Green', 'Jade White', 'Ice Blue'),
+  P('Werder hell', 'Werder', 'Jade White', 'Bambu Green', 'Mistletoe Green', 'Ice Blue'),
+  P('Eiche', 'Holz', 'White Oak', 'Classic Birch', 'Black Walnut', 'Ice Blue'),
+  P('Nussbaum', 'Holz', 'Black Walnut', 'Rosewood', 'White Oak', 'Ice Blue'),
+  P('Lavendel', 'Arty', 'Desert Tan', 'Lilac Purple', 'Sakura Pink', 'Ice Blue'),
+  P('Kupfer-Nacht', 'Arty', 'Dark Blue', 'Charcoal', 'Mandarin Orange', 'Ice Blue'),
+  P('Sorbet', 'Arty', 'Ivory White', 'Pastellmint (Fremdmarke)', 'Sakura Pink', 'Ice Blue'),
 ];
-let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = PALS[0][0];
+let palGroup = 'Hell';
+let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = PALS[2][0];
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=20', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=21', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -120,7 +116,7 @@ const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt'
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
@@ -145,7 +141,7 @@ function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttri
 
 function params() {
   return {
-    modelMM: +$('model').value, tileMaxMM: tileMax(), bridgeMM: bridgeDz(), roadScale: +$('roadw').value, bridgeSpan: $('bspan').checked,
+    modelMM: +$('model').value, tileMaxMM: tileMax(), bridgeMM: bridgeDz(), roadScale: +$('roadw').value, bridgeSpan: $('bspan').checked, onTop: $('ontop').checked,
     title: $('title_on').checked ? { text: $('title_t').value.trim() || defTitle(), sub: $('title_s').value.trim() || defSub(), hMM: +$('title_h').value } : null,
     route: $('route_on').checked && st.gpx ? { wMM: +$('route_w').value } : null, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
@@ -163,10 +159,11 @@ function params() {
 function bridgeDz() {
   let d = +$('bridge').value; if (!(d > 0)) return 0;
   const step = +$('step').value, inl = +$('inlay').value;
-  for (let k = 1; k < 30; k++) if (Math.abs(d + inl - k * step) < 1e-6) d = Math.round((d + 0.2) * 10) / 10;
+  const off = $('ontop').checked ? 0 : inl;
+  for (let k = 1; k < 30; k++) if (Math.abs(d + off - k * step) < 1e-6) d = Math.round((d + 0.2) * 10) / 10;
   return d;
 }
-const cityMax = () => Math.round((+$('step').value - +$('inlay').value - 0.2) * 10) / 10;
+const cityMax = () => Math.round((+$('step').value - ($('ontop').checked ? 0 : +$('inlay').value) - 0.2) * 10) / 10;
 function cityWarn() {
   const m = cityMax(), el = $('citynote'); if (!el || !$('city').checked) return;
   if (m < +$('bldh').value || m < +$('wdepth').value) el.hidden = false;
@@ -180,14 +177,14 @@ function colorsParam() {
   if ($('sh_settl').checked) c.settl = pal.settl;
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
-  if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
+  if ($('sh_rail').checked) c.rail = pal.rail || pal.settl;
   if ($('sh_road').checked && bridgeDz() > 0) {
     // bridges must stand out: if roads are drawn in the terrain colour (e.g. "Schwarzplan pur"), use the building colour
     const rc = $('mainsep').checked ? pal.main : pal.road;
     c.bridge = rc === pal.body ? (pal.settl !== pal.body ? pal.settl : pal.main) : rc;
   }
   if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
-  if ($('title_on').checked) c.text = pal.text || pal.main || pal.road || pal.settl;
+  if ($('title_on').checked) c.text = pal.text || pal.settl;
   if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge', 'modell', 'stadion'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
   return c;
 }
@@ -311,7 +308,7 @@ worker.onmessage = e => {
   else if (m.type === 'cache-cleared') status('Kartendaten-Speicher geleert.');
   else if (m.type === 'loaded') {
     if (m.src === 'vt') st.minorLoaded = true;
-    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote();
+    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote(); saveLast();
     status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60 && !st.hasDefaults) {
       // flat-city preset (tuned on Bremen)
@@ -336,25 +333,40 @@ function selFil(cur, label, onch) {
   s.onchange = () => onch(s.value); return s;
 }
 function drawPals() {
-  $('pals').innerHTML = ''; let last = '';
-  PALS.forEach(([n, g, p]) => {
-    if (g !== last) { const hd = document.createElement('div'); hd.className = 'note'; hd.style.gridColumn = '1/-1'; hd.style.margin = '6px 0 0'; hd.textContent = g; $('pals').appendChild(hd); last = g; }
-    const b = document.createElement('button'); b.className = 'pal'; b.setAttribute('aria-pressed', n === palName);
-    const cols = [...new Set(ROLES.filter(([k]) => k in p).map(([k]) => p[k]))];
+  // 1) palette groups as tabs, 2) palettes of the chosen group, 3) the (max. 4) colour slots, 4) fine mapping folded away
+  const box = $('pals'); box.innerHTML = '';
+  const tabs = document.createElement('div'); tabs.className = 'seg'; tabs.style.gridColumn = '1/-1'; tabs.style.flexWrap = 'wrap';
+  for (const g of GROUPS) { const b = document.createElement('button'); b.type = 'button'; b.textContent = g; b.setAttribute('aria-pressed', g === palGroup); b.onclick = () => { palGroup = g; drawPals(); }; tabs.appendChild(b); }
+  box.appendChild(tabs);
+  PALS.filter(([, g]) => g === palGroup).forEach(([n, , p]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pal'; b.setAttribute('aria-pressed', n === palName);
+    const cols = [p.body, p.forest, p.settl, p.water];
     b.innerHTML = `<span></span><span class="sw">${cols.map(c => `<i style="background:${FIL[c]}"></i>`).join('')}</span>`;
     b.firstChild.textContent = n; b.title = cols.join(', ');
     b.onclick = () => { pal = { ...pal, ...p }; palName = n; drawPals(); paletteChanged(); };
-    $('pals').appendChild(b);
+    box.appendChild(b);
   });
+  // colour slots: one row per filament in use, lists which map parts use it
+  const c = colorsParam(), order = slotOrder(c), names = Object.fromEntries(ROLES);
   $('roles').innerHTML = '';
-  for (const [k, l] of used()) {
-    const i = document.createElement('i'); i.style.background = FIL[pal[k]];
-    $('roles').append(i, selFil(pal[k], l, v => { pal[k] = v; palName = ''; drawPals(); paletteChanged(); }));
-  }
+  order.forEach((f, si) => {
+    const roles = Object.keys(c).filter(k => c[k] === f && !k.startsWith('pin'));
+    if (!roles.length) return;
+    const i = document.createElement('i'); i.style.background = FIL[f];
+    const wrap = document.createElement('div');
+    const sel = selFil(f, `Slot ${si + 1}`, v => { for (const k of Object.keys(pal)) if (pal[k] === f && !k.startsWith('pin')) pal[k] = v; palName = ''; drawPals(); paletteChanged(); });
+    const lab = document.createElement('div'); lab.className = 'note'; lab.style.margin = '2px 0 0'; lab.textContent = roles.map(k => names[k]).join(', ');
+    wrap.append(sel, lab); $('roles').append(i, wrap);
+  });
+  // fine mapping (every map part on its own)
+  const det = $('rolesfine'); const open = det.open; det.innerHTML = '<summary class="note" style="cursor:pointer">Feinzuordnung: jedes Kartenteil einzeln</summary>';
+  const g = document.createElement('div'); g.className = 'roles';
+  for (const [k, l] of used()) { const i = document.createElement('i'); i.style.background = FIL[pal[k]]; g.append(i, selFil(pal[k], l, v => { pal[k] = v; palName = ''; drawPals(); paletteChanged(); })); }
+  det.appendChild(g); det.open = open;
   drawPinRoles();
-  const cs = new Set(Object.values(colorsParam())), n = cs.size;
-  const wood = [...cs].some(c => seriesOf(c) === 'PLA Wood');
-  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Spulen so einlegen: ${slotOrder(colorsParam()).map((f, i) => `${i + 1} ${f}`).join(' · ')}.` + (wood ? ' PLA Wood: vorher trocknen, Kleber auf der Platte empfohlen.' : '');
+  const cs = new Set(Object.values(c)), n = cs.size;
+  const wood = [...cs].some(x => seriesOf(x) === 'PLA Wood');
+  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Spulen so einlegen: ${order.map((f, i) => `${i + 1} ${f}`).join(' · ')}.` + (wood ? ' PLA Wood: vorher trocknen, Kleber auf der Platte empfohlen.' : '');
   $('amsnote').className = 'note ' + (n <= 4 ? 'ok' : 'bad');
 }
 function slotOrder(c) { return [...new Set(ROLES.map(([k]) => c[k]).filter(Boolean))]; }
@@ -414,7 +426,7 @@ function stats() {
   let tris = 0, bad = 0; for (const t of m.tiles) for (const v of Object.values(t.info)) { tris += v.tris; bad += v.badEdges; }
   const scale = (+$('side').value * 1e6) / m.mapMM, exag = p.stepMM / ((m.zmax - m.zmin) / m.nlev * 1000 / scale);
   const bed = +$('printer').value, tw = Math.max(...m.tiles.map(t => t.w)), th = Math.max(...m.tiles.map(t => t.h));
-  const fits = Math.min(tw, th) <= bed - 36 && Math.max(tw, th) <= bed - 4;
+  const fits = Math.min(tw, th) <= bed - 36 + 0.5 && Math.max(tw, th) <= bed - 4;
   const rows = [['Modell', `${fmt(m.totW, 0)} × ${fmt(m.totH, 0)} × ${fmt(p.baseMM + (m.nlev - 1) * p.stepMM)} mm`],
     ['Kacheln', m.tiles.length > 1 ? `${m.nx} × ${m.ny} à ${fmt(tw, 0)} × ${fmt(th, 0)} mm` : '1'],
     ['Druckbett', fits ? `<b class="ok">passt, Platz für Spülturm</b>` : `<b class="bad">zu groß für ${bed} mm</b>`],
@@ -466,6 +478,18 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
   save(new Blob([out + '</svg>'], { type: 'image/svg+xml' }), slug() + '_ebenen.svg');
 });
 
+// ---------------------------------------------------------------- product presets (sweet spot for a 0.4 mm nozzle, one 220 mm plate, 4 colours)
+const PRESET_BASE = { ontop: true, fmt: '1', side: 8, src: 'vt', bld: true, printer: '256', model: 220, levels: 4, step: 0.8, base: 1.6, smooth: 150, island: 4, detail: 0.2,
+  city: true, bldh: 0.6, wdepth: 0.4, inlay: 0.2, sh_forest: true, sh_settl: true, sh_water: true, streams: true, snap: true, sh_road: true, sh_rail: true,
+  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, bridge: 0.6, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6 };
+function applyPreset(extra, palette, view, pin) {
+  const d = { v: { ...PRESET_BASE, ...extra }, dist: 'equal', pal: { ...pal, ...PALS.find(p => p[0] === palette)[2] }, palName: palette, view, pin };
+  applyDefaults(d); palGroup = PALS.find(p => p[0] === palette)[1]; $('q').value = 'Bremen';
+  st.loaded = false; pinUI(); tileNote(); drawPals(); drawMap(); setTab('map');
+  status('Vorlage gesetzt – Ausschnitt ggf. verschieben, dann „Daten laden“.');
+}
+$('pre_bremen').onclick = () => applyPreset({ pin_on: false }, 'Schwarzplan', { lat: 53.0775, lon: 8.8200, z: 12 }, null);
+$('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 24, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
 // ---------------------------------------------------------------- saved defaults (this browser)
 const DEF_KEY = 'topo-defaults-v1';
 function collect() {
@@ -482,6 +506,16 @@ function applyDefaults(d) {
   st.hasDefaults = true;
 }
 $('def_save').onclick = () => { try { localStorage.setItem(DEF_KEY, JSON.stringify(collect())); st.hasDefaults = true; $('defnote').textContent = 'Gespeichert – gilt ab jetzt in diesem Browser beim Öffnen der Seite (inkl. Kartenposition, Farben, Pin).'; } catch (e) { $('defnote').textContent = 'Speichern nicht möglich: ' + e.message; } };
-$('def_reset').onclick = () => { try { localStorage.removeItem(DEF_KEY); } catch {} st.hasDefaults = false; $('defnote').textContent = 'Standard entfernt – beim nächsten Öffnen gelten wieder die Grundeinstellungen.'; };
-try { const d = JSON.parse(localStorage.getItem(DEF_KEY) || 'null'); if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; } } catch {}
+$('def_reset').onclick = () => { try { localStorage.removeItem(DEF_KEY); localStorage.removeItem(LAST_KEY); } catch {} st.hasDefaults = false; $('defnote').textContent = 'Standard entfernt – beim nächsten Öffnen gelten wieder die Grundeinstellungen.'; };
+const LAST_KEY = 'topo-last-v1';
+let lastTimer = null;
+const saveLast = () => { clearTimeout(lastTimer); lastTimer = setTimeout(() => { try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...collect(), loaded: !!st.loaded, q: $('q').value })); } catch {} }, 400); };
+document.querySelector('aside').addEventListener('change', saveLast); document.querySelector('aside').addEventListener('input', saveLast);
+map.addEventListener('pointerup', saveLast);
+try {
+  // last session wins (everything exactly as you left it); otherwise your saved standard
+  const last = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'), d = JSON.parse(localStorage.getItem(DEF_KEY) || 'null');
+  if (last) { applyDefaults(last); if (last.q) $('q').value = last.q; $('defnote').textContent = 'Letzte Sitzung wiederhergestellt.' + (last.loaded ? ' Kartendaten werden aus dem Speicher geladen …' : ''); if (last.loaded) setTimeout(() => $('load').click(), 300); }
+  else if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; }
+} catch {}
 pinUI(); tileNote(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');

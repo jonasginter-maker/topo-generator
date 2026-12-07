@@ -250,7 +250,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const bodyTop = i => {
     const r = role[i], zt = base + lev[i] * step;
     if (under[i]) { const u = under[i] - 1; return !u ? zt : own[u] ? zt + Math.min(0, dz[u]) - inl : zt + dz[u]; }
-    return !r ? zt : own[r] ? zt + Math.min(0, dz[r]) - inl : zt + dz[r];
+    return !r ? zt : own[r] ? (dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl) : zt + dz[r];
   };
   // part groups: same colour AND same height offset
   const gkey = r => r === 6 ? 'pin' : own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
@@ -261,7 +261,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
     for (const k of keys) {
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && gkey(role[i]) === k) || (under[i] > 1 && gkey(under[i] - 1) === k)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
-      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + inl) / step) - 1);
+      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
       const d = dropDiagonals(m, lev, W, H, md);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && gkey(role[i]) !== k) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
       // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
@@ -415,7 +415,7 @@ export function checkMesh(m) {
   }
   for (const [key, v] of cnt) {
     const a = Math.floor(key / 4294967296), b = key - a * 4294967296;
-    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) { bad++; if (m.debug && bad < 4) m.debug.push([...m.pos.slice(a * 3, a * 3 + 3)], [...m.pos.slice(b * 3, b * 3 + 3)]); }
+    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) { bad++; if (m.debug && m.debug.length < 400) m.debug.push([...m.pos.slice(a * 3, a * 3 + 3)], [...m.pos.slice(b * 3, b * 3 + 3)]); }
   }
   return { tris: n, badEdges: bad };
 }
@@ -454,7 +454,8 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
       g.B[i] = Math.max(top - 6, wTop + 2); g.T[i] = top; continue;
     }
     if (!own[r]) { T0[i] = zt + dz[r]; continue; }
-    const lo = zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];
+    // raised parts (dz > 0) can sit on top of the terrace instead of reaching into it: fewer colour layers
+    const lo = dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];
     T0[i] = lo;
     const key = p.colors[RN[r]] + '|' + dz[r];
     let g = groups.get(key);

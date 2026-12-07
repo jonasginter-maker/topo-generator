@@ -1,8 +1,8 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=20';
-import { fetchVT } from './vt.js?v=20';
-import { tileCache } from './data.js?v=20';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=20';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=21';
+import { fetchVT } from './vt.js?v=21';
+import { tileCache } from './data.js?v=21';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=21';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -101,7 +101,20 @@ self.onmessage = async e => {
         const c0 = cx(tx), c1 = cx(tx + 1), r0 = cy(ty), r1 = cy(ty + 1), w = c1 - c0, h = r1 - r0;
         const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null, su = new Uint8Array(w * h);
         for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; su[k] = under[g]; if (sp) sp[k] = pin2[g]; }
-        const parts = buildParts(sl, sr, w, h, q, sp, su);
+        let parts = buildParts(sl, sr, w, h, q, sp, su);
+        // safety net for free bridge decks: where a deck still produces non-manifold edges, make the bridge solid there and rebuild
+        for (let fix = 0; fix < 4; fix++) {
+          let hit = false;
+          for (const pt of Object.values(parts)) {
+            const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
+            for (const v of dbg.debug) {
+              const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM);
+              for (let rr = r - 3; rr <= r + 2; rr++) for (let cc = c - 3; cc <= c + 2; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && su[rr * w + cc]) { su[rr * w + cc] = 0; hit = true; }
+            }
+          }
+          if (!hit) break;
+          parts = buildParts(sl, sr, w, h, q, sp, su);
+        }
         if (placed) {
           // the model goes to the tile holding the pin centre
           const pcx = placed.cx, pcy = placed.cy;
@@ -144,7 +157,7 @@ function rasterize(f, frame, W, H, pxMM, p) {
   const path = a => { cx.moveTo(X(a[0]), Y(a[1])); for (let i = 2; i < a.length; i += 2) cx.lineTo(X(a[i]), Y(a[i + 1])); };
   const polys = list => { for (const ps of list) { cx.beginPath(); for (const r of ps) { path(r.p); cx.closePath(); } cx.fill('evenodd'); } };
   const lines = (list, wmm) => { for (const l of list) { const w = typeof wmm === 'function' ? wmm(l) : wmm; if (!w) continue; cx.lineWidth = Math.max(1, w * mmToPx); cx.beginPath(); path(l.p); cx.stroke(); } };
-  const roadW = l => { const c = ROAD_CLASS[l.k]; return p.roadClasses[c] ? ROAD_MM[l.k] * (p.roadScale || 1) : 0; };
+  const roadW = l => { const c = ROAD_CLASS[l.k]; return p.roadClasses[c] ? Math.max(0.42, ROAD_MM[l.k] * (p.roadScale || 1)) : 0; };   // never thinner than one 0.4 mm nozzle line
   begin(); polys(f.forest); const forest = read();
   begin();
   if (p.useBuildings && f.bld.length) {
@@ -158,7 +171,7 @@ function rasterize(f, frame, W, H, pxMM, p) {
   begin(); polys(f.wareas); lines(f.wlines, l => l.k === 'river' ? 0.9 : p.streams ? 0.45 : 0); const water = read();
   begin(); lines(f.roads, roadW); if (p.roadClasses.main) polys(f.apron); const road = read();
   begin(); lines(f.roads.filter(l => ROAD_CLASS[l.k] === 'main'), roadW); if (p.roadClasses.main) polys(f.apron); const main = read();
-  begin(); lines(f.rail, l => l.k === 'rail' ? 0.45 : 0.35); const rail = read();
+  begin(); lines(f.rail, l => l.k === 'rail' ? 0.45 : 0.42); const rail = read();
   let bridge = null, groundRoad = null, groundMain = null, bridgeSupport = null;
   if (p.bridgeMM > 0) {
     const br = f.roads.filter(l => l.b);
