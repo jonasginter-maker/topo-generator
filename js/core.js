@@ -577,14 +577,31 @@ export function makeStadium(g = 0.25) {
       const p = sdRR(x, y, PX, PY, PR);
       if (p <= 0) continue;                                       // pitch opening
       z = s > -3.5 ? RING : Math.min(RING - 25, 40 + 19 * Math.floor(p / 1.7));   // roof rim, terraced stands
-      if (Math.abs(Math.abs(x) - mx) <= 1.5 && Math.abs(Math.abs(y) - my) <= 1.5) z = MAST;   // floodlight masts
     } else {
       for (const tx of TXS) if (Math.hypot(x - tx, y - TY) <= TR) z = TOWER;               // round towers
     }
     T[i] = z;
   }
   const Tf = fixChecker(T, W, H);
-  const m = columnMesh(B, Tf, W, H, g, 0.1, false);
+  const m0 = columnMesh(B, Tf, W, H, g, 0.1, false);
+  // floodlight masts: the four corner masts lean in towards the pitch (about 20 degrees, prints without support),
+  // each with a wider lamp panel on top; separate closed solids that start inside the ring
+  const pos = Array.from(m0.pos), idx = Array.from(m0.idx);
+  const box = (b, t) => {   // b, t: 4 corners each [x, y, z], same winding seen from above (counter-clockwise)
+    const o = pos.length / 3; for (const v of [...b, ...t]) pos.push(v[0] - x0, v[1] - (y1 - H * g), v[2]);
+    idx.push(o, o + 2, o + 1, o, o + 3, o + 2, o + 4, o + 5, o + 6, o + 4, o + 6, o + 7);
+    for (let k = 0; k < 4; k++) { const a = o + k, c = o + (k + 1) % 4; idx.push(a, c, c + 4, a, c + 4, a + 4); }
+  };
+  const MH = MAST / 10, lean = MH * Math.tan(20 * Math.PI / 180), hw = 1.7;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const bx = sx * mx, by = sy * my, ux = -sx * Math.SQRT1_2, uy = -sy * Math.SQRT1_2, vx = -uy, vy = ux;   // u: towards the pitch, v: across
+    const quad = (cx, cy, z, a, b2) => { const q = [[cx - ux * a - vx * b2, cy - uy * a - vy * b2, z], [cx + ux * a - vx * b2, cy + uy * a - vy * b2, z], [cx + ux * a + vx * b2, cy + uy * a + vy * b2, z], [cx - ux * a + vx * b2, cy - uy * a + vy * b2, z]]; return ux * vy - uy * vx > 0 ? q : q.reverse(); };
+    const at = z => [bx + ux * lean * z / MH, by + uy * lean * z / MH];
+    const [tx, ty] = at(MH - 4), [hx, hy] = at(MH);
+    box(quad(bx, by, 2, hw, hw), quad(tx, ty, MH - 4, hw, hw));                  // mast
+    box(quad(tx, ty, MH - 4.5, 1.2, 3.6), quad(hx, hy, MH, 1.2, 3.6));            // lamp panel
+  }
+  const m = { pos: new Float32Array(pos), idx: new Uint32Array(idx) };
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < m.pos.length; v += 3) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], m.pos[v + a]); max[a] = Math.max(max[a], m.pos[v + a]); }
   return { pos: m.pos, idx: m.idx, min, max };

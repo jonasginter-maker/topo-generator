@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=24';
-import { geocode } from './data.js?v=24';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=24';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=25';
+import { geocode } from './data.js?v=25';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=25';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -23,8 +23,8 @@ const FIL = Object.assign({}, ...Object.values(SERIES));
 const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
 const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['bridge', 'Brücken'], ['bridge2', 'Brücken (Nebenstraßen)'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
 // curated palettes: at most 4 filaments each (fits one AMS). Roads in the terrain colour read as white/light lanes between buildings.
-// P(name, group, terrain, forest/green, buildings/settlement, water, roads)  — rail + title follow the buildings colour
-const P = (n, g, body, forest, settl, water, road) => [n, g, { body, forest, settl, water, road: road || body, main: road || body, rail: settl, text: settl }];
+// P(name, group, terrain, forest/green, buildings/settlement, water, roads)  — rail follows the roads colour (one traffic layer), title the buildings colour
+const P = (n, g, body, forest, settl, water, road) => [n, g, { body, forest, settl, water, road: road || body, main: road || body, rail: road || body, text: settl }];
 const GROUPS = ['Realistisch', 'Hell', 'Dunkel', 'Werder', 'Holz', 'Arty'];
 const PALS = [
   P('Stadtplan', 'Realistisch', 'Desert Tan', 'Dark Green', 'Ash Gray', 'Ice Blue'),
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=24', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=25', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -165,7 +165,7 @@ function bridgeDz() {
   return d;
 }
 // roads as one raised layer (also over water); never as high as a full terrace step
-const roadDz = () => { const d = Math.max(0, Math.min(+$('roadh').value, cityMax())); return d > 0 ? { road: d, main: d } : {}; };
+const roadDz = () => { const d = Math.max(0, Math.min(+$('roadh').value, cityMax())); return d > 0 ? { road: d, main: d, rail: d } : {}; };
 const cityMax = () => Math.round((+$('step').value - ($('ontop').checked ? 0 : +$('inlay').value) - 0.2) * 10) / 10;
 function cityWarn() {
   const m = cityMax(), el = $('citynote'); if (!el || !$('city').checked) return;
@@ -180,7 +180,7 @@ function colorsParam() {
   if ($('sh_settl').checked) c.settl = pal.settl;
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
-  if ($('sh_rail').checked) c.rail = pal.rail || pal.settl;
+  if ($('sh_rail').checked) c.rail = pal.rail || pal.road;
   if ($('sh_road').checked && bridgeDz() > 0) {
     // bridges always take the colour of the road they carry; with separate main-road colour, minor-road bridges get their own part
     c.bridge = $('mainsep').checked ? pal.main : pal.road;
@@ -247,7 +247,7 @@ $('pin_shape').addEventListener('change', () => {
   const v = $('pin_shape').value;
   const is3d = v === 'modell' || v === 'stadion';
   $('modelbox').style.display = is3d ? 'block' : 'none'; $('pin_stl').parentElement.style.display = $('stlnote').style.display = v === 'modell' ? 'block' : 'none'; $('pin_h_l').textContent = is3d ? 'Sockel über der Stufe' : 'Höhe über der Stufe';
-  if (v === 'stadion') $('pinnote').textContent = 'Eingebautes Stadion: Ränge in Stufen, Dachrand, 4 Flutlichtmasten. Das Spielfeld ist offen – dort sieht man den Sockel (Pin-Farbe = Rasen).';
+  if (v === 'stadion') $('pinnote').textContent = 'Eingebautes Stadion: Ränge in Stufen, Dachrand, 4 schräge Flutlichtmasten mit Lampenfeld. Das Spielfeld ist offen – dort sieht man den Sockel (Pin-Farbe = Rasen).';
   if (is3d) { pal.pin = 'Mistletoe Green'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 24) { $('pin_size').value = 30; $('pin_size').dispatchEvent(new Event('input')); } if (+$('pin_h').value > 1.2) { $('pin_h').value = 0.8; $('pin_h').dispatchEvent(new Event('input')); } }
   if (v === 'schluessel' || v === 'flagge') { pal.pin = 'Scarlet Red'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 16) { $('pin_size').value = 18; $('pin_size').dispatchEvent(new Event('input')); } }
   drawPals(); rebuild();
@@ -346,7 +346,7 @@ function drawPals() {
     const cols = [p.body, p.forest, p.settl, p.water];
     b.innerHTML = `<span></span><span class="sw">${cols.map(c => `<i style="background:${FIL[c]}"></i>`).join('')}</span>`;
     b.firstChild.textContent = n; b.title = cols.join(', ');
-    b.onclick = () => { pal = { ...pal, ...p }; palName = n; drawPals(); paletteChanged(); };
+    b.onclick = () => { pal = { ...pal, ...p, pin2: p.body, ...($('pin_shape').value === 'stadion' ? { pin: p.settl } : {}) }; palName = n; drawPals(); paletteChanged(); };   // two-colour pins stay inside the palette's 4 colours
     box.appendChild(b);
   });
   // colour slots: one row per filament in use, lists which map parts use it
@@ -498,7 +498,7 @@ $('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadio
 const DEF_KEY = 'topo-defaults-v1';
 function collect() {
   const v = {}; document.querySelectorAll('aside input, aside select').forEach(el => { if (!el.id || el.type === 'file' || el.type === 'search' || el.id === 'q' || el.id === 'pq') return; v[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
-  return { v, dist, pal, palName, view: { lat: st.lat, lon: st.lon, z: st.z }, pin: st.pin };
+  return { ver: 25, v, dist, pal, palName, view: { lat: st.lat, lon: st.lon, z: st.z }, pin: st.pin };
 }
 function applyDefaults(d) {
   for (const [id, val] of Object.entries(d.v || {})) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = val; else el.value = val; }
@@ -519,7 +519,8 @@ map.addEventListener('pointerup', saveLast);
 try {
   // last session wins (everything exactly as you left it); otherwise your saved standard
   // settings saved before v24: roads become one layer (no separate bridge parts, slightly raised)
-  const mig = x => { if (x && x.v && !('roadh' in x.v)) { x.v.bridge = 0; x.v.roadh = 0.2; } return x; };
+  // before v25: rail tracks move from the buildings colour to the roads colour (roads, rail and airport are one traffic layer)
+  const mig = x => { if (x && x.v && !('roadh' in x.v)) { x.v.bridge = 0; x.v.roadh = 0.2; } if (x && !(x.ver >= 25) && x.pal) x.pal.rail = x.pal.road; return x; };
   const last = mig(JSON.parse(localStorage.getItem(LAST_KEY) || 'null')), d = mig(JSON.parse(localStorage.getItem(DEF_KEY) || 'null'));
   if (last) { applyDefaults(last); if (last.q) $('q').value = last.q; $('defnote').textContent = 'Letzte Sitzung wiederhergestellt.' + (last.loaded ? ' Kartendaten werden aus dem Speicher geladen …' : ''); if (last.loaded) setTimeout(() => $('load').click(), 300); }
   else if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; }
