@@ -79,19 +79,28 @@ const cache = new Map();  // survives retries within the session
 async function overpass(q, label, progress) {
   if (cache.has(q)) return cache.get(q);
   let last;
-  for (let a = 0; a < 8; a++) {
+  for (let a = 0; a < 12; a++) {
     const ep = OVERPASS[(epStart + a) % OVERPASS.length];
+    let wait = Math.min(30000, 1500 * 2 ** a);
     try {
       progress && progress(label + (a ? ` (Versuch ${a + 1})` : ''));
-      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 150000);
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 180000);
       const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
-      clearTimeout(to);
-      if (r.ok) { const j = await r.json(); if (j.remark && /runtime error|timed out/i.test(j.remark)) throw new Error('Zeitüberschreitung'); epStart = (epStart + a) % OVERPASS.length; cache.set(q, j.elements || []); return j.elements || []; }
-      last = new Error('Overpass ' + r.status);
+      const txt = await r.text(); clearTimeout(to);
+      if (r.status === 429) { wait = Math.max(wait, 20000); throw new Error('zu viele Anfragen'); }
+      if (!r.ok) throw new Error('Overpass ' + r.status);
+      let j;
+      try { j = JSON.parse(txt); }
+      catch { // overloaded servers answer with an XML/HTML error page instead of JSON
+        const m = txt.match(/<remark>([^<]*)<\/remark>|<p><strong[^>]*>Error<\/strong>:([^<]*)/i);
+        throw new Error('Server-Antwort: ' + ((m && (m[1] || m[2])) || 'keine Daten').trim().slice(0, 80));
+      }
+      if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) throw new Error('Zeitüberschreitung');
+      epStart = (epStart + a) % OVERPASS.length; cache.set(q, j.elements || []); return j.elements || [];
     } catch (e) { last = e.name === 'AbortError' ? new Error('Zeitüberschreitung') : e; }
-    await new Promise(s => setTimeout(s, Math.min(20000, 1500 * 2 ** a)));
+    await new Promise(s => setTimeout(s, wait));
   }
-  throw new Error('Kartendaten nicht erreichbar (' + (last && last.message) + '). Der OpenStreetMap-Server ist gerade überlastet – bitte in ein paar Minuten erneut „Daten laden“ drücken.');
+  throw new Error('Kartendaten nicht erreichbar (' + (last && last.message) + '). Der OpenStreetMap-Server ist gerade überlastet – bitte in ein paar Minuten erneut „Daten laden“ drücken. Bereits geladene Abschnitte bleiben gespeichert, solange die Seite offen bleibt – es geht dann dort weiter.');
 }
 
 // split bbox into n x n chunks so each Overpass request stays small; de-duplicate by id
