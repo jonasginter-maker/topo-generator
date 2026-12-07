@@ -74,7 +74,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 18</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 19</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -87,6 +87,7 @@ optgroup{font-weight:600}#city:checked~*{}
       <option value="vt" selected>Kartenkacheln (schnell, empfohlen)</option><option value="osm">Overpass-Abfrage (alle Details, langsam)</option></select></label>
     <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (mit Kartenkacheln bis 1.500 km², mit Overpass bis 600 km²)</label></div>
     <div class="btns"><button class="pri" id="load">Daten laden</button></div>
+    <div class="chk"><input type="checkbox" id="clickload"><label for="clickload">Klick auf die Karte setzt den Ausschnitt dorthin und lädt sofort</label></div>
     <details style="margin-top:6px"><summary class="note" style="cursor:pointer">Kartendaten-Speicher &amp; Datenpaket</summary>
       <p class="note">Geladene Kartendaten bleiben in diesem Browser gespeichert – dasselbe Gebiet lädt beim nächsten Mal sofort. Mit einem Datenpaket kannst du ein geladenes Gebiet an andere weitergeben.</p>
       <div class="btns"><button type="button" id="pkg_x" disabled>Datenpaket speichern</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Datenpaket öffnen<input type="file" id="pkg_i" accept=".topo,.gz" hidden></label><button type="button" id="cache_c">Speicher leeren</button></div>
@@ -127,6 +128,7 @@ optgroup{font-weight:600}#city:checked~*{}
     <div class="chk sub"><input type="checkbox" id="rc_mid" checked><label for="rc_mid">Kreis- und Verbindungsstraßen</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_minor"><label for="rc_minor">Wohnstraßen</label></div>
     <label class="row sub">Brücken erhaben <output id="o_bridge"></output><input id="bridge" type="range" min="0" max="1.6" step="0.2" value="0.6"></label>
+    <div class="chk sub"><input type="checkbox" id="bspan" checked><label for="bspan">Brücken frei über dem Wasser (wird per Bridging gedruckt)</label></div>
     <div class="chk sub"><input type="checkbox" id="mainsep"><label for="mainsep">Hauptstraßen in eigener Farbe</label></div>
     <label class="row">Splitter entfernen unter <output id="o_sliver"></output><input id="sliver" type="range" min="0" max="2" step="0.1" value="0.6"></label>
     <label class="row">Einlegetiefe <output id="o_inlay"></output><input id="inlay" type="range" min="0.2" max="0.8" step="0.2" value="0.4"></label>
@@ -175,6 +177,8 @@ optgroup{font-weight:600}#city:checked~*{}
   <section id="s5">
     <h2><b>5</b>Prüfung &amp; Export</h2>
     <div class="stats" id="stats"><span>Noch nichts berechnet</span><span></span></div>
+    <div class="btns" style="margin-top:12px"><button type="button" id="def_save">Alle Einstellungen als Standard speichern</button><button type="button" id="def_reset">Standard zurücksetzen</button></div>
+    <p class="note" id="defnote"></p>
     <div class="btns" style="margin-top:12px"><button class="pri" id="x3mf" disabled>3MF (Bambu / Orca)</button><button id="xstl" disabled>STL-Paket</button><button id="xsvg" disabled>SVG-Ebenen</button></div>
     <p class="note">3MF: ein Objekt, ein Teil pro Farbe, Teile schon den AMS-Slots 1–n zugeordnet. Spulen wie oben angegeben einlegen und in Bambu Studio synchronisieren. Daten: © OpenStreetMap-Mitwirkende (ODbL), Kartenkacheln: OpenFreeMap © OpenMapTiles, Höhen: AWS Terrain Tiles (Mapzen).</p>
   </section>
@@ -190,6 +194,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=18"></script>
+<script type="module" src="./js/app.js?v=19"></script>
 </body>
 </html>

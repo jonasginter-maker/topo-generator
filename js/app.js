@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=18';
-import { geocode } from './data.js?v=18';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=18';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=19';
+import { geocode } from './data.js?v=19';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=19';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -50,7 +50,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=18', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=19', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -88,6 +88,11 @@ map.addEventListener('pointerup', e => {
   if (drag && pinClick && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) {
     const r = map.getBoundingClientRect(), x = drag.cx + (e.clientX - r.left - map.clientWidth / 2), y = drag.cy + (e.clientY - r.top - map.clientHeight / 2);
     setPin(ilat(y, st.z), ilon(x, st.z)); pinClick = false; $('pin_click').setAttribute('aria-pressed', false);
+  } else if (drag && !pinClick && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5 && !e.target.closest('button,a')) {
+    // click (no drag): move the cut-out there; optionally load right away
+    const r = map.getBoundingClientRect(), x = drag.cx + (e.clientX - r.left - map.clientWidth / 2), y = drag.cy + (e.clientY - r.top - map.clientHeight / 2);
+    st.lat = ilat(y, st.z); st.lon = ilon(x, st.z); drawMap();
+    if ($('clickload').checked && !st.busy) setTimeout(() => $('load').click(), 50);
   }
   drag = null; map.style.cursor = 'grab';
 });
@@ -115,7 +120,7 @@ const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt'
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
@@ -140,7 +145,7 @@ function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttri
 
 function params() {
   return {
-    modelMM: +$('model').value, tileMaxMM: tileMax(), bridgeMM: bridgeDz(), roadScale: +$('roadw').value,
+    modelMM: +$('model').value, tileMaxMM: tileMax(), bridgeMM: bridgeDz(), roadScale: +$('roadw').value, bridgeSpan: $('bspan').checked,
     title: $('title_on').checked ? { text: $('title_t').value.trim() || defTitle(), sub: $('title_s').value.trim() || defSub(), hMM: +$('title_h').value } : null,
     route: $('route_on').checked && st.gpx ? { wMM: +$('route_w').value } : null, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
@@ -304,7 +309,7 @@ worker.onmessage = e => {
     if (m.src === 'vt') st.minorLoaded = true;
     st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote();
     status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
-    if (m.relief < 60) {
+    if (m.relief < 60 && !st.hasDefaults) {
       // flat-city preset (tuned on Bremen)
       $('city').checked = true; cityUI();
       const set = { levels: 5, step: 1.2, base: 1.6, smooth: 60, island: 4, detail: 0.15, bldh: 0.6, wdepth: 0.6 };
@@ -457,4 +462,22 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
   save(new Blob([out + '</svg>'], { type: 'image/svg+xml' }), slug() + '_ebenen.svg');
 });
 
+// ---------------------------------------------------------------- saved defaults (this browser)
+const DEF_KEY = 'topo-defaults-v1';
+function collect() {
+  const v = {}; document.querySelectorAll('aside input, aside select').forEach(el => { if (!el.id || el.type === 'file' || el.type === 'search' || el.id === 'q' || el.id === 'pq') return; v[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
+  return { v, dist, pal, palName, view: { lat: st.lat, lon: st.lon, z: st.z }, pin: st.pin };
+}
+function applyDefaults(d) {
+  for (const [id, val] of Object.entries(d.v || {})) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = val; else el.value = val; }
+  for (const [id, val] of Object.entries(d.v || {})) { const el = $(id); if (el) { el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); } }
+  if (d.dist) { dist = d.dist; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === dist)); }
+  if (d.pal) { pal = { ...pal, ...d.pal }; palName = d.palName || ''; }
+  if (d.view) { st.lat = d.view.lat; st.lon = d.view.lon; st.z = d.view.z; }
+  if (d.pin) st.pin = d.pin;
+  st.hasDefaults = true;
+}
+$('def_save').onclick = () => { try { localStorage.setItem(DEF_KEY, JSON.stringify(collect())); st.hasDefaults = true; $('defnote').textContent = 'Gespeichert – gilt ab jetzt in diesem Browser beim Öffnen der Seite (inkl. Kartenposition, Farben, Pin).'; } catch (e) { $('defnote').textContent = 'Speichern nicht möglich: ' + e.message; } };
+$('def_reset').onclick = () => { try { localStorage.removeItem(DEF_KEY); } catch {} st.hasDefaults = false; $('defnote').textContent = 'Standard entfernt – beim nächsten Öffnen gelten wieder die Grundeinstellungen.'; };
+try { const d = JSON.parse(localStorage.getItem(DEF_KEY) || 'null'); if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; } } catch {}
 pinUI(); tileNote(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');

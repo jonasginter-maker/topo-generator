@@ -176,6 +176,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const not = a => { const o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = a[i] ? 0 : 1; return o; };
   const minF = Math.max(2, Math.round((p.minLineMM / px) ** 2));
   let { forest, settl, water, road, main } = masks;
+  const water0 = masks.water;   // before priorities: water under bridges
   let rail = masks.rail || new Uint8Array(W * H);
   const route = masks.route ? cleanSmall(masks.route, W, H, Math.max(2, Math.round((p.minLineMM / px) ** 2))) : null;
   // water on the valley floor
@@ -230,6 +231,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // bridges / flyovers: road cells of bridge ways become their own raised role
   if (masks.bridge && p.colors.bridge) for (let i = 0; i < N; i++) if (masks.bridge[i] && (role[i] === 4 || role[i] === 5)) role[i] = 10;
   if (route) for (let i = 0; i < N; i++) if (route[i]) role[i] = 8;
+  const under = new Uint8Array(N);
   if (masks.pin1) for (let i = 0; i < N; i++) if (masks.pin1[i] || masks.pin2[i]) role[i] = 6;
   const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
   const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
@@ -237,8 +239,19 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
   const shown = RN.map(k => k === 'body' || k === 'pin' || !!p.colors[k]);
   for (let i = 0; i < N; i++) if (!shown[role[i]]) role[i] = 0;
-  const ex = r => 0;
-  const bodyTop = i => { const r = role[i], zt = base + lev[i] * step; return !r ? zt : own[r] ? zt + Math.min(0, dz[r]) - inl - ex(r) : zt + dz[r]; };
+  // free-spanning bridge decks: water continues below, the deck is printed by bridging
+  // under[i] = 1 + role of what lies beneath a free deck (water, a road crossing below, or plain terrain); supports (ends, pillars) stay solid
+  const ground = masks.groundRoad, mainG = masks.groundMain, sup = masks.bridgeSupport;
+  const topOff = r => !r ? 0 : own[r] ? Math.min(0, dz[r]) : dz[r];
+  if (p.bridgeSpan) for (let i = 0; i < N; i++) if (role[i] === 10 && !(sup && sup[i])) {
+    const ur = water0[i] && shown[3] ? 3 : ground && ground[i] ? (mainG && mainG[i] && shown[5] ? 5 : shown[4] ? 4 : 0) : 0;
+    if (dz[10] - topOff(ur) >= 4) under[i] = ur + 1;
+  }
+  const bodyTop = i => {
+    const r = role[i], zt = base + lev[i] * step;
+    if (under[i]) { const u = under[i] - 1; return !u ? zt : own[u] ? zt + Math.min(0, dz[u]) - inl : zt + dz[u]; }
+    return !r ? zt : own[r] ? zt + Math.min(0, dz[r]) - inl : zt + dz[r];
+  };
   // part groups: same colour AND same height offset
   const gkey = r => r === 6 ? 'pin' : own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
   for (let it = 0; it < 30; it++) {
@@ -246,16 +259,21 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
     // diagonal-only contacts inside each part group (same level)
     const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(gkey).filter(Boolean))];
     for (const k of keys) {
-      const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (role[i] && gkey(role[i]) === k) m[i] = 1;
+      const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && gkey(role[i]) === k) || (under[i] > 1 && gkey(under[i] - 1) === k)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
       const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + inl) / step) - 1);
       const d = dropDiagonals(m, lev, W, H, md);
-      for (let i = 0; i < N; i++) if (m[i] && !d[i]) { role[i] = 0; changed++; }
+      for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && gkey(role[i]) !== k) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
+      // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
+      if (p.bridgeSpan && k === gkey(10)) {
+        const m2 = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (m[i] && d[i] && !(under[i] && role[i] === 10)) m2[i] = 1; else if (under[i] && role[i] === 10) any = 1;
+        if (any) { const d2 = dropDiagonals(m2, lev, W, H, md); for (let i = 0; i < N; i++) if (m2[i] && !d2[i]) { role[i] = 0; changed++; } }
+      }
     }
     // checkerboards in the terrain body tops
     const t0 = new Int32Array(N); for (let i = 0; i < N; i++) t0[i] = bodyTop(i);
     const t1 = fixChecker(t0, W, H);
-    for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) { lev[i]++; changed++; } }
+    for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (under[i]) { under[i] = 0; changed++; } else if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) { lev[i]++; changed++; } }
     if (!changed) break;
   }
   // pin sub-masks (only where the pin survived)
@@ -274,7 +292,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       }
     } else pin2 = dropDiagonals(pin2, lev, W, H, 999);
   }
-  return { lev, role, cls: role, pin2 };
+  return { lev, role, cls: role, pin2, under };
 }
 
 // ---------------------------------------------------------------- mesh
@@ -397,14 +415,14 @@ export function checkMesh(m) {
   }
   for (const [key, v] of cnt) {
     const a = Math.floor(key / 4294967296), b = key - a * 4294967296;
-    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) bad++;
+    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) { bad++; if (m.debug && bad < 4) m.debug.push([...m.pos.slice(a * 3, a * 3 + 3)], [...m.pos.slice(b * 3, b * 3 + 3)]); }
   }
   return { tris: n, badEdges: bad };
 }
 
 // ---------------------------------------------------------------- build all parts
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
-export function buildParts(lev, role, W, H, p, pin2 = null) {
+export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
   const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
@@ -412,6 +430,7 @@ export function buildParts(lev, role, W, H, p, pin2 = null) {
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
   const B0 = new Int32Array(N), T0 = new Int32Array(N);
   const groups = new Map();
+  const grp = (key, color, roleName) => { let g = groups.get(key); if (!g) { g = { B: new Int32Array(N), T: new Int32Array(N), color, roles: new Set() }; groups.set(key, g); } g.roles.add(roleName); return g; };
   // pin: flat top above the highest terrace under it
   let pinTop = 0; for (let i = 0; i < N; i++) if (role[i] === 6) pinTop = Math.max(pinTop, base + lev[i] * step + u(p.pin.heightMM));
   const pinG = (key, color, roleName) => { if (!groups.has(key)) groups.set(key, { B: new Int32Array(N), T: new Int32Array(N), color, roles: new Set([roleName]) }); return groups.get(key); };
@@ -425,6 +444,14 @@ export function buildParts(lev, role, W, H, p, pin2 = null) {
       g.B[i] = zt - inl; g.T[i] = pinTop;
       if (p.pin.kind === 'overlay' && pin2 && pin2[i]) { const k = pinG('pin2', p.colors.pin2, 'pin2'); k.B[i] = pinTop; k.T[i] = pinTop + u(p.pin.overlayMM || 0.6); }
       continue;
+    }
+    if (under && under[i]) {
+      // whatever lies below (water, a crossing road, terrain) continues; the deck above is printed as a bridge over air
+      const u = under[i] - 1; let wTop;
+      if (u && own[u]) { const zw = zt + Math.min(0, dz[u]); T0[i] = zw - inl; wTop = zt + dz[u]; const g = grp(p.colors[RN[u]] + '|' + dz[u], p.colors[RN[u]], RN[u]); g.B[i] = zw - inl; g.T[i] = wTop; }
+      else { T0[i] = wTop = zt + (u ? dz[u] : 0); }
+      const top = zt + dz[10], g = grp(p.colors.bridge + '|' + dz[10], p.colors.bridge, 'bridge');
+      g.B[i] = Math.max(top - 6, wTop + 2); g.T[i] = top; continue;
     }
     if (!own[r]) { T0[i] = zt + dz[r]; continue; }
     const lo = zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];

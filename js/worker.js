@@ -1,8 +1,8 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=18';
-import { fetchVT } from './vt.js?v=18';
-import { tileCache } from './data.js?v=18';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=18';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=19';
+import { fetchVT } from './vt.js?v=19';
+import { tileCache } from './data.js?v=19';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=19';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -77,11 +77,13 @@ self.onmessage = async e => {
       const F = arrangeFeatures(L.lev, masks, W, H, q);
       // title strip below the map (south), on the lowest level, raised text
       const Hs = stripMM ? Math.round(stripMM / pxMM) : 0, HT = H + Hs;
-      let lev = F.lev, role = F.role, pin2 = F.pin2;
+      let lev = F.lev, role = F.role, pin2 = F.pin2, under = F.under;
+      { let n = 0; for (const v of under) n += v; if (n) console.info('[topo] bridge deck cells', n); }
       if (Hs) {
         lev = new Int32Array(W * HT); lev.set(F.lev);
         role = new Uint8Array(W * HT); role.set(F.role);
         if (pin2) { const t = new Uint8Array(W * HT); t.set(pin2); pin2 = t; }
+        { const t = new Uint8Array(W * HT); t.set(under); under = t; }
         const txt = drawTitle(W, Hs, pxMM, p.title);
         const d = dropDiagonals(txt, new Int32Array(W * Hs), W, Hs, 0);
         if (p.colors.text) for (let k = 0; k < W * Hs; k++) if (d[k]) role[W * H + k] = 9;
@@ -97,9 +99,9 @@ self.onmessage = async e => {
       for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
         prog(nx * ny > 1 ? `3D-Netz Kachel ${ty * nx + tx + 1}/${nx * ny} …` : '3D-Netz …', 0.55 + 0.4 * (ty * nx + tx) / (nx * ny));
         const c0 = cx(tx), c1 = cx(tx + 1), r0 = cy(ty), r1 = cy(ty + 1), w = c1 - c0, h = r1 - r0;
-        const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null;
-        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; if (sp) sp[k] = pin2[g]; }
-        const parts = buildParts(sl, sr, w, h, q, sp);
+        const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null, su = new Uint8Array(w * h);
+        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; su[k] = under[g]; if (sp) sp[k] = pin2[g]; }
+        const parts = buildParts(sl, sr, w, h, q, sp, su);
         if (placed) {
           // the model goes to the tile holding the pin centre
           const pcx = placed.cx, pcy = placed.cy;
@@ -115,7 +117,11 @@ self.onmessage = async e => {
         const out = {}, info = {};
         for (const [k, pt] of Object.entries(parts)) {
           info[k] = checkMesh(pt.mesh); tri += info[k].tris;
-          if (info[k].badEdges) console.warn('[topo] bad edges', k, pt.roles.join('+'), info[k].badEdges);
+          if (info[k].badEdges) { console.warn('[topo] bad edges', k, pt.roles.join('+'), info[k].badEdges);
+            const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
+            for (const v of dbg.debug.slice(0, 2)) { const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM); let s = '';
+              for (let rr = r - 2; rr < r + 2; rr++) { for (let cc = c - 2; cc < c + 2; cc++) { const g = (r0 + rr) * W + c0 + cc; s += ` [${role[g]}${under[g] ? 'u' : ''} L${lev[g]}]`; } s += ' |'; }
+              console.warn('[topo] at', v.map(x => x.toFixed(2)).join(','), 'cells', s); } }
           out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
           tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
         }
@@ -153,9 +159,28 @@ function rasterize(f, frame, W, H, pxMM, p) {
   begin(); lines(f.roads, roadW); if (p.roadClasses.main) polys(f.apron); const road = read();
   begin(); lines(f.roads.filter(l => ROAD_CLASS[l.k] === 'main'), roadW); if (p.roadClasses.main) polys(f.apron); const main = read();
   begin(); lines(f.rail, l => l.k === 'rail' ? 0.45 : 0.35); const rail = read();
-  let bridge = null;
-  if (p.bridgeMM > 0) { begin(); lines(f.roads.filter(l => l.b), roadW); bridge = read(); }
-  return { forest, settl, water, road, main, rail, bridge };
+  let bridge = null, groundRoad = null, groundMain = null, bridgeSupport = null;
+  if (p.bridgeMM > 0) {
+    const br = f.roads.filter(l => l.b);
+    begin(); lines(br, roadW); bridge = read();
+    begin(); lines(f.roads.filter(l => !l.b), roadW); groundRoad = read();
+    begin(); lines(f.roads.filter(l => !l.b && ROAD_CLASS[l.k] === 'main'), roadW); groundMain = read();
+    // solid supports: both ends of every bridge way plus pillars every ~8 mm
+    begin(); const pil = 8 * mmToPx;
+    for (const l of br) {
+      const w = roadW(l); if (!w) continue; const rad = (w * mmToPx) / 2 + 0.5 * mmToPx, a = l.p, n = a.length / 2;
+      const dot = (x, y) => { cx.beginPath(); cx.arc(X(x), Y(y), rad, 0, 2 * Math.PI); cx.fill(); };
+      dot(a[0], a[1]); dot(a[2 * n - 2], a[2 * n - 1]);
+      let acc = 0;
+      for (let i = 1; i < n; i++) {
+        const x0 = X(a[2 * i - 2]), y0 = Y(a[2 * i - 1]), x1 = X(a[2 * i]), y1 = Y(a[2 * i + 1]), L = Math.hypot(x1 - x0, y1 - y0);
+        let t = pil - acc; while (t < L) { cx.beginPath(); cx.arc(x0 + (x1 - x0) * t / L, y0 + (y1 - y0) * t / L, (w * mmToPx) / 2 + 1, 0, 2 * Math.PI); cx.fill(); t += pil; }
+        acc = (acc + L) % pil;
+      }
+    }
+    bridgeSupport = read();
+  }
+  return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport };
 }
 
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)
