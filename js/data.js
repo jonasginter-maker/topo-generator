@@ -72,34 +72,51 @@ export function sampleDEM(dem, frame, W, H) {
 }
 
 // ---------------------------------------------------------------- OpenStreetMap
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+let epStart = 0;
+const cache = new Map();  // survives retries within the session
 async function overpass(q, label, progress) {
+  if (cache.has(q)) return cache.get(q);
   let last;
-  for (let a = 0; a < 6; a++) {
-    const ep = OVERPASS[a % OVERPASS.length];
+  for (let a = 0; a < 8; a++) {
+    const ep = OVERPASS[(epStart + a) % OVERPASS.length];
     try {
-      progress && progress(label + (a ? ' (Versuch ' + (a + 1) + ')' : ''));
-      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (r.ok) return (await r.json()).elements || [];
+      progress && progress(label + (a ? ` (Versuch ${a + 1})` : ''));
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 150000);
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+      clearTimeout(to);
+      if (r.ok) { const j = await r.json(); if (j.remark && /runtime error|timed out/i.test(j.remark)) throw new Error('Zeitüberschreitung'); epStart = (epStart + a) % OVERPASS.length; cache.set(q, j.elements || []); return j.elements || []; }
       last = new Error('Overpass ' + r.status);
-    } catch (e) { last = e; }
-    await new Promise(s => setTimeout(s, 2000 * (a + 1)));
+    } catch (e) { last = e.name === 'AbortError' ? new Error('Zeitüberschreitung') : e; }
+    await new Promise(s => setTimeout(s, Math.min(20000, 1500 * 2 ** a)));
   }
-  throw new Error('Kartendaten nicht erreichbar: ' + (last && last.message));
+  throw new Error('Kartendaten nicht erreichbar (' + (last && last.message) + '). Der OpenStreetMap-Server ist gerade überlastet – bitte in ein paar Minuten erneut „Daten laden“ drücken.');
+}
+
+// split bbox into n x n chunks so each Overpass request stays small; de-duplicate by id
+async function chunked(tpl, b, chunkKm, frame, label, progress, out, seen) {
+  const n = Math.max(1, Math.ceil(frame.sideM / 1000 / chunkKm));
+  for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
+    const s = b.s + (b.n - b.s) * iy / n, nn = b.s + (b.n - b.s) * (iy + 1) / n, w = b.w + (b.e - b.w) * ix / n, e = b.w + (b.e - b.w) * (ix + 1) / n;
+    const bb = `(${s.toFixed(5)},${w.toFixed(5)},${nn.toFixed(5)},${e.toFixed(5)})`;
+    const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${iy * n + ix + 1}/${n * n}` : ''}`, progress);
+    for (const x of part) { const k = x.type[0] + x.id; if (!seen.has(k)) { seen.add(k); out.push(x); } }
+  }
 }
 
 export async function fetchOSM(frame, opt, progress) {
-  const b = frame.bbox(), bb = `(${b.s.toFixed(5)},${b.w.toFixed(5)},${b.n.toFixed(5)},${b.e.toFixed(5)})`;
+  const b = frame.bbox();
   const H = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$';
   const LU = '^(forest|residential|commercial|industrial|retail)$';
   const qs = [
-    ['Straßen', `[out:json][timeout:180];way["highway"~"${H}"]${bb};out geom;`],
-    ['Gewässer', `[out:json][timeout:180];(way["waterway"~"^(river|stream|canal)$"]${bb};way["natural"="water"]${bb};rel["natural"="water"]${bb};way["waterway"="riverbank"]${bb};);out geom;`],
-    ['Wald & Siedlung', `[out:json][timeout:180];(way["landuse"~"${LU}"]${bb};rel["landuse"~"${LU}"]${bb};way["natural"="wood"]${bb};rel["natural"="wood"]${bb};);out geom;`],
+    ['Lade Straßen', 6, `[out:json][timeout:120];way["highway"~"${H}"]{bb};out geom;`],
+    ['Lade Gewässer', 10, `[out:json][timeout:120];(way["waterway"~"^(river|stream|canal)$"]{bb};way["natural"="water"]{bb};rel["natural"="water"]{bb};way["waterway"="riverbank"]{bb};);out geom;`],
+    ['Lade Wald & Siedlung', 6, `[out:json][timeout:120];(way["landuse"~"${LU}"]{bb};rel["landuse"~"${LU}"]{bb};way["natural"="wood"]{bb};rel["natural"="wood"]{bb};);out geom;`],
   ];
-  if (opt.buildings) qs.push(['Gebäude', `[out:json][timeout:240];way["building"]${bb};out geom;`]);
-  const els = [];
-  for (const [l, q] of qs) { const part = await overpass(q, 'Lade ' + l, progress); for (const x of part) els.push(x); }
+  if (opt.buildings) qs.push(['Lade Gebäude', 2.5, `[out:json][timeout:120];way["building"]{bb};out geom;`]);
+  const els = [], seen = new Set();
+  for (const [l, km, q] of qs) await chunked(q, b, km, frame, l, progress, els, seen);
   return els;
 }
 
