@@ -113,11 +113,12 @@ const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys
 $('load').onclick = () => {
   if (st.busy) return;
   st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked;
-  showProg('Lade Daten …', 0);
+  showProg('Lade Daten …', 0); setTab('view');
   worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings });
 };
 let pending = false, timer = null;
 function rebuild() { if (!st.loaded) return; clearTimeout(timer); timer = setTimeout(() => { if (st.busy) { pending = true; return; } st.busy = true; st.seq++; showProg('Berechne …', 0); worker.postMessage({ type: 'build', p: params(), seq: st.seq }); }, 250); }
+worker.onerror = e => { console.error('[topo] worker', e.message); status('Fehler im Rechenteil: ' + (e.message || 'unbekannt')); hideProg(); st.busy = false; $('load').disabled = false; };
 worker.onmessage = e => {
   const m = e.data;
   if (m.type === 'progress') showProg(m.msg, m.f);
@@ -126,9 +127,9 @@ worker.onmessage = e => {
     status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}`);
     setTab('view'); rebuild();
   } else if (m.type === 'built') {
-    st.busy = false; hideProg(); st.built = m; showModel(m); stats(); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
+    st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); stats(); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
     if (pending) { pending = false; rebuild(); }
-  } else if (m.type === 'error') { st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); if (pending) { pending = false; rebuild(); } }
+  } else if (m.type === 'error') { st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); console.error('[topo]', m.msg); if (!st.built) { const e = $('empty'); e.className = 'err'; e.textContent = 'Fehler: ' + m.msg; e.style.display = 'grid'; setTab('view'); } if (pending) { pending = false; rebuild(); } }
 };
 
 // ---------------------------------------------------------------- palettes
