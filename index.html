@@ -26,7 +26,7 @@ label.row output{font-variant-numeric:tabular-nums;color:var(--mute);font-size:1
 .chk input{width:18px;height:18px;accent-color:var(--acc)}
 .sub{margin-left:26px}
 input[type=search],select{width:100%;font:inherit;font-size:15px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:light-dark(#fff,#24282d);color:var(--ink)}
-button{font:inherit;font-size:14px;border:1px solid var(--line);background:light-dark(#fff,#262a2f);color:var(--ink);border-radius:8px;padding:9px 12px;min-height:40px;cursor:pointer}
+button,.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:light-dark(#fff,#262a2f);color:var(--ink);border-radius:8px;padding:9px 12px;min-height:40px;cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:650}
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -74,15 +74,21 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 14</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 15</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
     <form id="sform"><input id="q" type="search" placeholder="Ort suchen, z. B. Wuppertal Cronenberg" autocomplete="off"></form>
     <ul class="results" id="res"></ul>
-    <label class="row">Kantenlänge <output id="o_side"></output><input id="side" type="range" min="1" max="40" step="0.5" value="20"></label>
-    <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (bis 16 km, dauert bei Großstädten einige Minuten)</label></div>
+    <label class="row">Format <span></span><select id="fmt" style="grid-column:1/-1">
+      <option value="1" selected>Quadrat 1:1</option><option value="1.5">Quer 3:2</option><option value="2">Quer 2:1 (z. B. Bremen entlang der Weser)</option><option value="0.6667">Hoch 2:3</option><option value="0.5">Hoch 1:2</option></select></label>
+    <label class="row">Breite (West–Ost) <output id="o_side"></output><input id="side" type="range" min="1" max="60" step="0.5" value="20"></label>
+    <div class="chk"><input type="checkbox" id="bld"><label for="bld">Einzelgebäude laden (bis 600 km² Fläche; beim ersten Mal in Großstädten viele Minuten, danach aus dem Speicher)</label></div>
     <div class="btns"><button class="pri" id="load">Daten laden</button></div>
+    <details style="margin-top:6px"><summary class="note" style="cursor:pointer">Kartendaten-Speicher &amp; Datenpaket</summary>
+      <p class="note">Geladene Kartendaten bleiben in diesem Browser gespeichert – dasselbe Gebiet lädt beim nächsten Mal sofort. Mit einem Datenpaket kannst du ein geladenes Gebiet an andere weitergeben.</p>
+      <div class="btns"><button type="button" id="pkg_x" disabled>Datenpaket speichern</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Datenpaket öffnen<input type="file" id="pkg_i" accept=".topo,.gz" hidden></label><button type="button" id="cache_c">Speicher leeren</button></div>
+    </details>
     <p class="note">Karte verschieben, bis das rote Quadrat den Ausschnitt zeigt.</p>
   </section>
   <section id="s2">
@@ -180,6 +186,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=14"></script>
+<script type="module" src="./js/app.js?v=15"></script>
 </body>
 </html>

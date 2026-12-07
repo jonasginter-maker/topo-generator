@@ -1,13 +1,14 @@
 // Datenquellen: Ortssuche (Nominatim), Höhen (AWS Terrain Tiles, Terrarium), Karte (OpenStreetMap / Overpass)
 const R = 6371008.8, D2R = Math.PI / 180;
 
-export function makeFrame(lat0, lon0, sideM) {
+// local frame: wM x hM metres around the centre (x east, y north)
+export function makeFrame(lat0, lon0, wM, hM = wM) {
   const k = Math.cos(lat0 * D2R);
   return {
-    lat0, lon0, sideM,
+    lat0, lon0, wM, hM, sideM: wM, hx: wM / 2, hy: hM / 2,
     toXY: (lat, lon) => [R * (lon - lon0) * D2R * k, R * (lat - lat0) * D2R],
     toLL: (x, y) => [lat0 + y / R / D2R, lon0 + x / (R * k) / D2R],
-    bbox() { const h = sideM / 2 * 1.02; const [s, w] = this.toLL(-h, -h), [n, e] = this.toLL(h, h); return { s, w, n, e }; }
+    bbox() { const a = wM / 2 * 1.02, b = hM / 2 * 1.02; const [s, w] = this.toLL(-a, -b), [n, e] = this.toLL(a, b); return { s, w, n, e }; }
   };
 }
 
@@ -60,9 +61,9 @@ export async function fetchDEM(frame, cellM, progress) {
 }
 
 export function sampleDEM(dem, frame, W, H) {
-  const out = new Float32Array(W * H), cell = frame.sideM / W, h = frame.sideM / 2;
+  const out = new Float32Array(W * H), cell = frame.wM / W;
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-    const [lat, lon] = frame.toLL(-h + (c + 0.5) * cell, h - (r + 0.5) * cell);
+    const [lat, lon] = frame.toLL(-frame.hx + (c + 0.5) * cell, frame.hy - (r + 0.5) * cell);
     const fx = (lon2tx(lon, dem.z) - dem.x0) * 256 - 0.5, fy = (lat2ty(lat, dem.z) - dem.y0) * 256 - 0.5;
     const ix = Math.max(0, Math.min(dem.Wm - 2, Math.floor(fx))), iy = Math.max(0, Math.min(dem.Hm - 2, Math.floor(fy)));
     const ax = Math.min(1, Math.max(0, fx - ix)), ay = Math.min(1, Math.max(0, fy - iy)), m = dem.mos, Wm = dem.Wm;
@@ -76,8 +77,44 @@ const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.p
   'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 let epStart = 0;
 const cache = new Map();  // survives retries within the session
+// ---- persistent cache (IndexedDB): every loaded chunk is kept in the browser, so the same area loads instantly next time
+const KEEP = ['highway', 'tunnel', 'waterway', 'name', 'natural', 'water', 'landuse', 'building', 'railway', 'service', 'aeroway', 'area'];
+const slimGeom = g => { const a = new Int32Array(g.length * 2); g.forEach((p, i) => { a[2 * i] = Math.round(p.lat * 1e6); a[2 * i + 1] = Math.round(p.lon * 1e6); }); return a; };
+const fatGeom = a => { const g = new Array(a.length / 2); for (let i = 0; i < g.length; i++) g[i] = { lat: a[2 * i] / 1e6, lon: a[2 * i + 1] / 1e6 }; return g; };
+function slim(els) {
+  return els.map(e => {
+    const t = {}; if (e.tags) for (const k of KEEP) if (k in e.tags) t[k] = e.tags[k];
+    const o = { type: e.type, id: e.id, tags: t };
+    if (e.geometry) o.g = slimGeom(e.geometry);
+    if (e.members) o.m = e.members.filter(m => m.type === 'way' && m.geometry).map(m => ({ role: m.role, g: slimGeom(m.geometry) }));
+    return o;
+  });
+}
+function fat(els) {
+  return els.map(e => {
+    const o = { type: e.type, id: e.id, tags: e.tags };
+    if (e.g) o.geometry = fatGeom(e.g);
+    if (e.m) o.members = e.m.map(m => ({ type: 'way', role: m.role, geometry: fatGeom(m.g) }));
+    return o;
+  });
+}
+let dbp = null;
+const db = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('topo-osm', 1); r.onupgradeneeded = () => r.result.createObjectStore('chunks'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idb(mode, fn) { try { const d = await db(); return await new Promise((res, rej) => { const tx = d.transaction('chunks', mode), st = tx.objectStore('chunks'), rq = fn(st); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); } catch { return undefined; } }
+const idbGet = k => idb('readonly', s => s.get(k));
+const idbPut = (k, v) => idb('readwrite', s => { s.put({ t: Date.now(), v }, k); });
+export const loadedKeys = new Set();   // chunk keys used by the current area (for the data package)
+export async function exportPackage() {
+  const out = []; for (const k of loadedKeys) { const r = await idbGet(k); if (r) out.push([k, r.v]); }
+  return out;
+}
+export async function importPackage(list) { let n = 0; for (const [k, v] of list) { await idbPut(k, v); n++; } return n; }
+export async function clearCache() { cache.clear(); await idb('readwrite', s => s.clear()); }
 async function overpass(q, label, progress) {
+  loadedKeys.add(q);
   if (cache.has(q)) return cache.get(q);
+  const hit = await idbGet(q);
+  if (hit) { const els = fat(hit.v); cache.set(q, els); return els; }
   let last;
   for (let a = 0; a < 12; a++) {
     const ep = OVERPASS[(epStart + a) % OVERPASS.length];
@@ -96,20 +133,22 @@ async function overpass(q, label, progress) {
         throw new Error('Server-Antwort: ' + ((m && (m[1] || m[2])) || 'keine Daten').trim().slice(0, 80));
       }
       if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) throw new Error('Zeitüberschreitung');
-      epStart = (epStart + a) % OVERPASS.length; cache.set(q, j.elements || []); return j.elements || [];
+      epStart = (epStart + a) % OVERPASS.length; const els = j.elements || []; cache.set(q, els); await idbPut(q, slim(els)); return els;
     } catch (e) { last = e.name === 'AbortError' ? new Error('Zeitüberschreitung') : e; }
     await new Promise(s => setTimeout(s, wait));
   }
   throw new Error('Kartendaten nicht erreichbar (' + (last && last.message) + '). Der OpenStreetMap-Server ist gerade überlastet – bitte in ein paar Minuten erneut „Daten laden“ drücken. Bereits geladene Abschnitte bleiben gespeichert, solange die Seite offen bleibt – es geht dann dort weiter.');
 }
 
-// split bbox into n x n chunks so each Overpass request stays small; de-duplicate by id
+// chunks on a fixed world grid (not relative to the frame), so neighbouring or repeated areas reuse cached chunks; de-duplicate by id
 async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
-  const n = Math.max(1, Math.ceil(frame.sideM / 1000 / chunkKm));
-  for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
-    const s = b.s + (b.n - b.s) * iy / n, nn = b.s + (b.n - b.s) * (iy + 1) / n, w = b.w + (b.e - b.w) * ix / n, e = b.w + (b.e - b.w) * (ix + 1) / n;
-    const bb = `(${s.toFixed(5)},${w.toFixed(5)},${nn.toFixed(5)},${e.toFixed(5)})`;
-    const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${iy * n + ix + 1}/${n * n}` : ''}`, progress);
+  const dLat = +(chunkKm / 111.32).toFixed(4), dLon = +(chunkKm / (111.32 * Math.cos(Math.round(frame.lat0) * D2R))).toFixed(4);
+  const i0 = Math.floor(b.s / dLat), i1 = Math.floor(b.n / dLat), j0 = Math.floor(b.w / dLon), j1 = Math.floor(b.e / dLon);
+  const n = (i1 - i0 + 1) * (j1 - j0 + 1); let k = 0;
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    k++;
+    const bb = `(${(i * dLat).toFixed(5)},${(j * dLon).toFixed(5)},${((i + 1) * dLat).toFixed(5)},${((j + 1) * dLon).toFixed(5)})`;
+    const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${k}/${n}` : ''}`, progress);
     const fresh = []; for (const x of part) { const k = x.type[0] + x.id; if (!seen.has(k)) { seen.add(k); fresh.push(x); } }
     sink(fresh);
   }

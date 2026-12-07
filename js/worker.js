@@ -1,6 +1,6 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify } from './data.js?v=14';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=14';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=15';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=15';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -17,15 +17,19 @@ self.onmessage = async e => {
   try {
     if (m.type === 'model') { MODEL = m.model; return; }
     if (m.type === 'gpx') { GPX = m.segs; return; }
+    if (m.type === 'pkg-export') { const list = await exportPackage(); post('pkg', { list }); return; }
+    if (m.type === 'pkg-import') { const n = await importPackage(m.list); post('pkg-imported', { n }); return; }
+    if (m.type === 'cache-clear') { await clearCache(); post('cache-cleared', {}); return; }
     if (m.type === 'minor') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       await fetchMinor(S.frame, msg => prog(msg + ' …', 0.5), part => { for (const x of classify(part, S.frame).roads) S.feats.roads.push(x); });
       post('minor', { roads: S.feats.roads.length }); return;
     }
     if (m.type === 'load') {
-      const frame = makeFrame(m.lat, m.lon, m.sideM);
+      loadedKeys.clear();
+      const frame = makeFrame(m.lat, m.lon, m.wM, m.hM);
       prog('Lade Höhendaten …', 0);
-      const dem = await fetchDEM(frame, m.sideM / 1000, f => prog('Lade Höhendaten …', f * 0.4));
+      const dem = await fetchDEM(frame, Math.max(m.wM, m.hM) / 2000, f => prog('Lade Höhendaten …', f * 0.4));
       const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
       await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
         const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
@@ -39,12 +43,16 @@ self.onmessage = async e => {
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       const p = m.p;
-      // total print height = map + title strip; map is square
-      const stripMM = p.title ? p.title.hMM : 0, mapMM = p.modelMM - stripMM;
-      let detail = p.detailMM, N = Math.round(mapMM / detail);
-      if (N > 3000) { N = 3000; detail = mapMM / N; }
-      if (S.demN !== N) { prog('Höhenraster …', 0.1); S.demGrid = sampleDEM(S.dem, S.frame, N, N); S.demN = N; }
-      const W = N, H = N, pxMM = mapMM / N, cellM = S.frame.sideM / N;
+      // map aspect from the loaded frame; longest printed side (incl. title strip) = modelMM
+      const a = S.frame.wM / S.frame.hM, stripMM = p.title ? p.title.hMM : 0;
+      let mapW = p.modelMM, mapH = mapW / a;
+      if (mapH + stripMM > p.modelMM + 1e-9) { mapH = p.modelMM - stripMM; mapW = mapH * a; }
+      let detail = p.detailMM, W = Math.round(mapW / detail), H = Math.round(mapH / detail);
+      if (W * H > 9e6) { const f = Math.sqrt(9e6 / (W * H)); W = Math.round(W * f); H = Math.round(H * f); }
+      detail = mapW / W;
+      const key = W + 'x' + H;
+      if (S.demN !== key) { prog('Höhenraster …', 0.1); S.demGrid = sampleDEM(S.dem, S.frame, W, H); S.demN = key; }
+      const pxMM = mapW / W, cellM = S.frame.wM / W, mapMM = mapW;
       const q = { ...p, pxMM, cellM };
       prog('Stufen …', 0.2);
       const L = computeLevels(S.demGrid, W, H, q);
@@ -112,9 +120,9 @@ self.onmessage = async e => {
 };
 
 function rasterize(f, frame, W, H, pxMM, p) {
-  const cell = frame.sideM / W, h = frame.sideM / 2, mmToPx = 1 / pxMM;
+  const cell = frame.wM / W, mmToPx = 1 / pxMM;
   const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
-  const X = x => (x + h) / cell, Y = y => (h - y) / cell;
+  const X = x => (x + frame.hx) / cell, Y = y => (frame.hy - y) / cell;
   const begin = () => { cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.fillStyle = '#fff'; cx.strokeStyle = '#fff'; cx.lineCap = 'round'; cx.lineJoin = 'round'; };
   const read = () => { const d = cx.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o; };
   const path = a => { cx.moveTo(X(a[0]), Y(a[1])); for (let i = 2; i < a.length; i += 2) cx.lineTo(X(a[i]), Y(a[i + 1])); };
@@ -136,8 +144,8 @@ function rasterize(f, frame, W, H, pxMM, p) {
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)
 // user STL: scale (longest side = sizeMM), rotate, move to the pin; footprint mask for the plinth
 function placeModel(frame, W, H, pxMM, pin, M) {
-  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
-  const cx = (x + h) / cell, cy = (h - y) / cell;
+  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.wM / W;
+  const cx = (x + frame.hx) / cell, cy = (frame.hy - y) / cell;
   const mx = (M.min[0] + M.max[0]) / 2, my = (M.min[1] + M.max[1]) / 2;
   const s = pin.sizeMM / Math.max(M.max[0] - M.min[0], M.max[1] - M.min[1]);
   const t = -(pin.rotDeg || 0) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
@@ -165,10 +173,10 @@ function placeModel(frame, W, H, pxMM, pin, M) {
 }
 // GPX route as a line mask
 function drawRoute(frame, W, H, pxMM, wMM) {
-  const cell = frame.sideM / W, h = frame.sideM / 2;
+  const cell = frame.wM / W;
   const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = Math.max(1, wMM / pxMM);
-  for (const seg of GPX) { g.beginPath(); seg.forEach(([la, lo], k) => { const [x, y] = frame.toXY(la, lo); const X = (x + h) / cell, Y = (h - y) / cell; k ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke(); }
+  for (const seg of GPX) { g.beginPath(); seg.forEach(([la, lo], k) => { const [x, y] = frame.toXY(la, lo); const X = (x + frame.hx) / cell, Y = (frame.hy - y) / cell; k ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke(); }
   const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o;
 }
 // title strip text: big title line + small subtitle, centred
@@ -186,8 +194,8 @@ function drawTitle(W, Hs, pxMM, t) {
   const d = g.getImageData(0, 0, W, Hs).data, o = new Uint8Array(W * Hs); for (let i = 0; i < W * Hs; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o;
 }
 function drawPin(frame, W, H, pxMM, pin) {
-  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
-  const cx = (x + h) / cell, cy = (h - y) / cell, k = 1 / pxMM, S = pin.sizeMM;
+  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.wM / W;
+  const cx = (x + frame.hx) / cell, cy = (frame.hy - y) / cell, k = 1 / pxMM, S = pin.sizeMM;
   const mk = () => { const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.setTransform(k, 0, 0, k, cx, cy); g.fillStyle = '#fff'; return [c, g]; };
   const read = g => { g.setTransform(1, 0, 0, 1, 0, 0); const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o; };
   const [, a] = mk(), [, b] = mk();

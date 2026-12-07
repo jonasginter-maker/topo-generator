@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=14';
-import { geocode } from './data.js?v=14';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=14';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=15';
+import { geocode } from './data.js?v=15';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=15';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=14', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=15', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -74,8 +74,8 @@ function drawMap() {
     im.style.left = (tx * TS - ox) + 'px'; im.style.top = (ty * TS - oy) + 'px';
   }
   for (const [k, im] of imgs) if (!need.has(k)) { im.remove(); imgs.delete(k); }
-  const mpp = 156543.03392 * Math.cos(st.lat * D2R) / 2 ** z, side = +$('side').value * 1000 / mpp, sq = $('sq');
-  sq.style.width = sq.style.height = side + 'px'; sq.style.left = (W - side) / 2 + 'px'; sq.style.top = (H - side) / 2 + 'px';
+  const mpp = 156543.03392 * Math.cos(st.lat * D2R) / 2 ** z, sw = +$('side').value * 1000 / mpp, sh = sw / ratio(), sq = $('sq');
+  sq.style.width = sw + 'px'; sq.style.height = sh + 'px'; sq.style.left = (W - sw) / 2 + 'px'; sq.style.top = (H - sh) / 2 + 'px';
   const mk = $('pinmk');
   if (st.pin && $('pin_on').checked) { mk.style.display = 'block'; mk.style.left = (wx(st.pin.lon, z) - ox) + 'px'; mk.style.top = (wy(st.pin.lat, z) - oy) + 'px'; } else mk.style.display = 'none';
 }
@@ -105,17 +105,27 @@ $('sform').onsubmit = async e => {
 };
 
 // ---------------------------------------------------------------- controls
-const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
+const sliders = { side: v => +$('fmt').value === 1 ? fmt(v, 1) + ' km' : `${fmt(v, 1)} × ${fmt(v / +$('fmt').value, 1)} km`, model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
   island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
-const bldGate = () => { $('bld').disabled = +$('side').value > 16; if ($('bld').disabled) $('bld').checked = false; };
-$('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
+const ratio = () => +$('fmt').value, areaKm2 = () => (+$('side').value) ** 2 / ratio();
+const bldGate = () => { $('bld').disabled = areaKm2() > 600; if ($('bld').disabled) $('bld').checked = false; };
+$('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
 const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
+$('pkg_x').onclick = () => { showProg('Packe Kartendaten …', null); worker.postMessage({ type: 'pkg-export' }); };
+$('pkg_i').addEventListener('change', async () => {
+  const f = $('pkg_i').files[0]; if (!f) return;
+  try { showProg('Lese Datenpaket …', null); const txt = await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text(); const pk = JSON.parse(txt);
+    if (!pk || pk.format !== 'topo-osm-1') throw new Error('kein Datenpaket des Generators');
+    st.pkgCenter = pk.center; worker.postMessage({ type: 'pkg-import', list: pk.chunks.map(([k, v]) => [k, v.map(e => ({ ...e, g: e.g && Int32Array.from(e.g), m: e.m && e.m.map(m => ({ role: m.role, g: Int32Array.from(m.g) })) }))]) });
+  } catch (e) { hideProg(); status('Datenpaket-Fehler: ' + e.message); }
+});
+$('cache_c').onclick = () => { if (confirm('Alle gespeicherten Kartendaten in diesem Browser löschen? Sie werden beim nächsten Laden neu vom Server geholt.')) worker.postMessage({ type: 'cache-clear' }); };
 $('rc_minor').addEventListener('change', () => {
   if (!$('rc_minor').checked || !st.loaded || st.minorLoaded || st.busy) return;
   st.busy = true; $('load').disabled = true; showProg('Lade Wohnstraßen …', 0.5); worker.postMessage({ type: 'minor' });
@@ -167,13 +177,14 @@ const tileMax = () => +$('printer').value - 36;
 const defTitle = () => { const q = $('q').value.trim(); return (q ? q.split(',')[0] : 'Stufenkarte').toUpperCase(); };
 const defSub = () => { const ns = st.lat >= 0 ? 'N' : 'S', ew = st.lon >= 0 ? 'E' : 'W'; return `${fmt(Math.abs(st.lat), 4)}° ${ns} · ${fmt(Math.abs(st.lon), 4)}° ${ew}`; };
 function tileInfo() {
-  const tot = +$('model').value, strip = $('title_on').checked ? +$('title_h').value : 0, map = tot - strip, tm = tileMax();
-  const nx = Math.ceil(map / tm - 1e-6), ny = Math.ceil(tot / tm - 1e-6);
-  return { tot, map, strip, nx, ny, tw: map / nx, th: tot / ny, tm };
+  const G = +$('model').value, strip = $('title_on').checked ? +$('title_h').value : 0, a = st.loaded ? st.ratio : ratio(), tm = tileMax();
+  let mw = G, mh = G / a; if (mh + strip > G + 1e-9) { mh = G - strip; mw = mh * a; }
+  const tw0 = mw, th0 = mh + strip, nx = Math.ceil(tw0 / tm - 1e-6), ny = Math.ceil(th0 / tm - 1e-6);
+  return { W: tw0, H: th0, mw, mh, strip, nx, ny, tw: tw0 / nx, th: th0 / ny, tm };
 }
 function tileNote() {
   const t = tileInfo(), n = t.nx * t.ny;
-  $('tilenote').innerHTML = `Druck: ${fmt(t.map, 0)} × ${fmt(t.tot, 0)} mm` + (t.strip ? ` (Karte ${fmt(t.map, 0)} mm + Titel ${t.strip} mm)` : '') +
+  $('tilenote').innerHTML = `Druck: ${fmt(t.W, 0)} × ${fmt(t.H, 0)} mm` + (t.strip ? ` (Karte ${fmt(t.mw, 0)} × ${fmt(t.mh, 0)} mm + Titel ${t.strip} mm)` : '') +
     (n > 1 ? ` → <b>${t.nx} × ${t.ny} Kacheln</b> à ${fmt(t.tw, 0)} × ${fmt(t.th, 0)} mm, je eine eigene 3MF.` : ' → 1 Platte.') +
     ` Max. ${t.tm} mm pro Kachel, damit der Spülturm noch auf das Druckbett passt.`;
 }
@@ -251,10 +262,10 @@ $('pform').onsubmit = async e => {
 // ---------------------------------------------------------------- worker
 $('load').onclick = () => {
   if (st.busy) return;
-  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && +$('side').value <= 16;
+  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && areaKm2() <= 600; st.ratio = ratio();
   showProg('Lade Daten …', 0); setTab('view');
   st.minorLoaded = $('rc_minor').checked;
-  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings, minor: st.minorLoaded });
+  worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, wM: +$('side').value * 1000, hM: +$('side').value * 1000 / st.ratio, buildings: st.buildings, minor: st.minorLoaded });
 };
 let pending = false, timer = null;
 function rebuild() { if (!st.loaded) return; clearTimeout(timer); timer = setTimeout(() => { if (st.busy) { pending = true; return; } st.busy = true; st.seq++; showProg('Berechne …', 0); worker.postMessage({ type: 'build', p: params(), seq: st.seq }); }, 250); }
@@ -263,8 +274,21 @@ worker.onmessage = e => {
   const m = e.data;
   if (m.type === 'progress') showProg(m.msg, m.f);
   else if (m.type === 'minor') { st.minorLoaded = true; st.busy = false; $('load').disabled = false; hideProg(); status(`Wohnstraßen nachgeladen (${m.roads} Straßen gesamt)`); rebuild(); }
+  else if (m.type === 'pkg') {
+    hideProg();
+    if (!m.list.length) { status('Nichts zu packen – erst „Daten laden“.'); return; }
+    const pk = { format: 'topo-osm-1', created: new Date().toISOString(), center: { lat: st.lat, lon: st.lon, side: +$('side').value, fmt: st.ratio, buildings: st.buildings }, note: 'Daten © OpenStreetMap-Mitwirkende, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+      chunks: m.list.map(([k, v]) => [k, v.map(e => ({ ...e, g: e.g && Array.from(e.g), m: e.m && e.m.map(x => ({ role: x.role, g: Array.from(x.g) })) }))]) };
+    new Response(new Blob([JSON.stringify(pk)]).stream().pipeThrough(new CompressionStream('gzip'))).blob().then(b => { save(b, slug() + '_kartendaten.topo'); status(`Datenpaket gespeichert (${m.list.length} Abschnitte, ${fmt(b.size / 1e6)} MB).`); });
+  }
+  else if (m.type === 'pkg-imported') {
+    hideProg(); const c = st.pkgCenter;
+    if (c) { st.lat = c.lat; st.lon = c.lon; $('side').value = c.side; $('side').dispatchEvent(new Event('input')); $('fmt').value = String(c.fmt); $('fmt').dispatchEvent(new Event('change')); $('bld').checked = !!c.buildings && !$('bld').disabled; drawMap(); }
+    status(`Datenpaket übernommen (${m.n} Abschnitte). Jetzt „Daten laden“ – geht ohne Server.`);
+  }
+  else if (m.type === 'cache-cleared') status('Kartendaten-Speicher geleert.');
   else if (m.type === 'loaded') {
-    st.loaded = true; st.busy = false; $('load').disabled = false;
+    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote();
     status(`Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60) {
       // flat-city preset (tuned on Bremen)
