@@ -1,13 +1,13 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=9';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh } from './core.js?v=9';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=10';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=10';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
 const ROAD_CLASS = { runway: 'main', taxiway: 'main', motorway: 'main', trunk: 'main', primary: 'main', motorway_link: 'main', trunk_link: 'main', primary_link: 'main',
   secondary: 'mid', tertiary: 'mid', secondary_link: 'mid', tertiary_link: 'mid', unclassified: 'minor', residential: 'minor', living_street: 'minor' };
 
-let MODEL = null;   // {pos: Float32Array, idx: Uint32Array, min:[x,y,z], max:[x,y,z]}
+let MODEL = null, STADIUM = null;   // {pos: Float32Array, idx: Uint32Array, min:[x,y,z], max:[x,y,z]}
 let S = { frame: null, dem: null, feats: null, demGrid: null, demN: 0 };
 const post = (type, data, transfer) => self.postMessage({ type, ...data }, transfer || []);
 const prog = (msg, f) => post('progress', { msg, f });
@@ -44,7 +44,7 @@ self.onmessage = async e => {
       if (!p.show.road) masks.main.fill(0);
       if (!p.show.rail) masks.rail.fill(0);
       let placed = null;
-      if (p.pin && p.pin.on && p.pin.shape === 'modell') { if (MODEL) placed = placeModel(S.frame, W, H, pxMM, p.pin); if (placed) { masks.pin1 = placed.foot; masks.pin2 = new Uint8Array(W * H); } }
+      if (p.pin && p.pin.on && (p.pin.shape === 'modell' || p.pin.shape === 'stadion')) { const src = p.pin.shape === 'stadion' ? (STADIUM ||= makeStadium()) : MODEL; if (src) placed = placeModel(S.frame, W, H, pxMM, p.pin, src); if (placed) { masks.pin1 = placed.foot; masks.pin2 = new Uint8Array(W * H); } }
       else if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
       const F = arrangeFeatures(L.lev, masks, W, H, q);
       prog('3D-Netz …', 0.65);
@@ -95,10 +95,10 @@ function rasterize(f, frame, W, H, pxMM, p) {
 
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)
 // user STL: scale (longest side = sizeMM), rotate, move to the pin; footprint mask for the plinth
-function placeModel(frame, W, H, pxMM, pin) {
+function placeModel(frame, W, H, pxMM, pin, M) {
   const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
   const cx = (x + h) / cell, cy = (h - y) / cell;
-  const M = MODEL, mx = (M.min[0] + M.max[0]) / 2, my = (M.min[1] + M.max[1]) / 2;
+  const mx = (M.min[0] + M.max[0]) / 2, my = (M.min[1] + M.max[1]) / 2;
   const s = pin.sizeMM / Math.max(M.max[0] - M.min[0], M.max[1] - M.min[1]);
   const t = -(pin.rotDeg || 0) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
   const pos = new Float32Array(M.pos.length);

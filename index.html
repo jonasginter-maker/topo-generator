@@ -74,7 +74,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 9</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 10</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -127,10 +127,10 @@ optgroup{font-weight:600}#city:checked~*{}
       <div class="btns" style="margin:8px 0"><button type="button" id="pin_center">Pin auf Kartenmitte</button><button type="button" id="pin_click" aria-pressed="false">Pin per Klick setzen</button></div>
       <label class="row">Form <span></span><select id="pin_shape" style="grid-column:1/-1">
         <option value="kreis">Kreis</option><option value="herz">Herz</option><option value="stern">Stern</option><option value="raute">Raute</option>
-        <option value="schluessel">Bremer Schlüssel (auf Scheibe)</option><option value="flagge">Speckflagge</option><option value="modell">Eigenes 3D-Modell (STL)</option></select></label>
+        <option value="schluessel">Bremer Schlüssel (auf Scheibe)</option><option value="flagge">Speckflagge</option><option value="stadion">Stadion (eingebaut)</option><option value="modell">Eigenes 3D-Modell (STL)</option></select></label>
       <div id="modelbox" style="display:none"><label class="row" style="display:block">STL-Datei <input id="pin_stl" type="file" accept=".stl,model/stl" style="width:100%;margin-top:4px"></label>
       <label class="row">Drehung <output id="o_pin_rot"></output><input id="pin_rot" type="range" min="0" max="355" step="5" value="0"></label>
-      <p class="note">Das Modell bleibt in deinem Browser und wird nicht hochgeladen. Es steht auf einem Sockel in Pin-Farbe; „Größe“ = längste Seite.</p></div>
+      <p class="note" id="stlnote">Das Modell bleibt in deinem Browser und wird nicht hochgeladen. Es steht auf einem Sockel in Pin-Farbe; „Größe“ = längste Seite.</p></div>
       <label class="row">Größe <output id="o_pin_size"></output><input id="pin_size" type="range" min="6" max="80" step="1" value="14"></label>
       <label class="row"><span id="pin_h_l">Höhe über der Stufe</span> <output id="o_pin_h"></output><input id="pin_h" type="range" min="0.6" max="8" step="0.2" value="3"></label>
       <div class="roles" id="pinroles"></div>
@@ -161,6 +161,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=9"></script>
+<script type="module" src="./js/app.js?v=10"></script>
 </body>
 </html>

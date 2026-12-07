@@ -432,3 +432,27 @@ export function buildParts(lev, role, W, H, p, pin2 = null) {
   for (const [key, g] of groups) parts[key] = { mesh: columnMesh(g.B, g.T, W, H, p.pxMM, 0.1, false), color: g.color, roles: [...g.roles] };
   return parts;
 }
+
+// ---------------------------------------------------------------- built-in stadium (own simple design, terraced, watertight)
+// nominal 85 x 65 mm; pitch is an opening so the plinth colour below shows as the pitch
+export function makeStadium(g = 0.25) {
+  const A = 42.5, Bh = 32.5, R = 16, W = Math.round(2 * A / g), H = Math.round(2 * Bh / g);
+  const B = new Int32Array(W * H), T = new Int32Array(W * H);
+  const sdRR = (x, y) => { const qx = Math.abs(x) - (A - R), qy = Math.abs(y) - (Bh - R); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R; };
+  const PX = 25, PY = 16, mR = R - 1.75, mx = A - R + mR * Math.SQRT1_2, my = Bh - R + mR * Math.SQRT1_2;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const x = (c + 0.5) * g - A, y = Bh - (r + 0.5) * g, i = r * W + c, s = sdRR(x, y);
+    if (s > 0) continue;
+    const dx = Math.max(Math.abs(x) - PX, 0), dy = Math.max(Math.abs(y) - PY, 0);
+    if (!dx && !dy) continue;                                   // pitch opening
+    const d = Math.hypot(dx, dy);
+    let z = 20 + 12 * Math.min(8, Math.floor(d / 1.6));         // terraced stands (0.1 mm units)
+    if (s > -3.5) z = 160;                                      // roof rim
+    if (Math.abs(Math.abs(x) - mx) <= 1.5 && Math.abs(Math.abs(y) - my) <= 1.5) z = 320;   // floodlight masts
+    T[i] = z;
+  }
+  const m = columnMesh(B, T, W, H, g, 0.1, false);
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < m.pos.length; v += 3) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], m.pos[v + a]); max[a] = Math.max(max[a], m.pos[v + a]); }
+  return { pos: m.pos, idx: m.idx, min, max };
+}
