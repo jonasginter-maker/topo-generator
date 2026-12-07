@@ -75,7 +75,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 23</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 24</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -130,8 +130,11 @@ optgroup{font-weight:600}#city:checked~*{}
     <div class="chk sub"><input type="checkbox" id="rc_main" checked><label for="rc_main">Haupt (Autobahn, Bundes-, Landstraße)</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_mid" checked><label for="rc_mid">Kreis- und Verbindungsstraßen</label></div>
     <div class="chk sub"><input type="checkbox" id="rc_minor"><label for="rc_minor">Wohnstraßen</label></div>
-    <label class="row sub">Brücken erhaben <output id="o_bridge"></output><input id="bridge" type="range" min="0" max="1.6" step="0.2" value="0.6"></label>
+    <label class="row sub">Straßen erhaben (eine durchgehende Ebene, auch über Wasser) <output id="o_roadh"></output><input id="roadh" type="range" min="0" max="0.6" step="0.2" value="0.2"></label>
+    <details class="sub"><summary class="note" style="cursor:pointer">Erweitert: Brücken als eigene, höhere Teile</summary>
+    <label class="row sub">Brücken erhaben <output id="o_bridge"></output><input id="bridge" type="range" min="0" max="1.6" step="0.2" value="0"></label>
     <div class="chk sub"><input type="checkbox" id="bspan" checked><label for="bspan">Brücken frei über dem Wasser (wird per Bridging gedruckt)</label></div>
+    </details>
     <div class="chk sub"><input type="checkbox" id="mainsep"><label for="mainsep">Hauptstraßen in eigener Farbe</label></div>
     <label class="row">Gebäude: Mindestbreite <output id="o_bmin"></output><input id="bmin" type="range" min="0" max="1" step="0.2" value="0.4"></label>
     <label class="row sub">Lücken schließen bis <output id="o_bgap"></output><input id="bgap" type="range" min="0" max="0.8" step="0.2" value="0.2"></label>
@@ -201,6 +204,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=23"></script>
+<script type="module" src="./js/app.js?v=24"></script>
 </body>
 </html>
