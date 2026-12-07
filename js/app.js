@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=22';
-import { geocode } from './data.js?v=22';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=22';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=23';
+import { geocode } from './data.js?v=23';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=23';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -21,7 +21,7 @@ const SERIES = {
 };
 const FIL = Object.assign({}, ...Object.values(SERIES));
 const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
-const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['bridge', 'Brücken'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
+const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['bridge', 'Brücken'], ['bridge2', 'Brücken (Nebenstraßen)'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
 // curated palettes: at most 4 filaments each (fits one AMS). Roads in the terrain colour read as white/light lanes between buildings.
 // P(name, group, terrain, forest/green, buildings/settlement, water, roads)  — rail + title follow the buildings colour
 const P = (n, g, body, forest, settl, water, road) => [n, g, { body, forest, settl, water, road: road || body, main: road || body, rail: settl, text: settl }];
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=22', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=23', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -109,14 +109,14 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => +$('fmt').value === 1 ? fmt(v, 1) + ' km' : `${fmt(v, 1)} × ${fmt(v / +$('fmt').value, 1)} km`, model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm', bridge: v => +v ? '+' + fmt(v) + ' mm' : 'aus', roadw: v => Math.round(v * 100) + ' %' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm', bridge: v => +v ? '+' + fmt(v) + ' mm' : 'aus', bmin: v => +v ? fmt(v) + ' mm' : 'aus', bgap: v => +v ? fmt(v) + ' mm' : 'aus', roadw: v => Math.round(v * 100) + ' %' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const ratio = () => +$('fmt').value, areaKm2 = () => (+$('side').value) ** 2 / ratio();
 const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt' ? 1500 : 600); if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop', 'bmin', 'bgap', 'blone'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
@@ -147,8 +147,9 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
+    bld: { minMM: +$('bmin').value, gapMM: +$('bgap').value, lone: $('blone').checked ? 'dot' : 'drop' },
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
-    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value, bridge: bridgeDz() },
+    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value, bridge: bridgeDz(), bridge2: bridgeDz() },
     waterFlat: $('city').checked ? 99 : 1,
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
@@ -179,10 +180,9 @@ function colorsParam() {
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
   if ($('sh_rail').checked) c.rail = pal.rail || pal.settl;
   if ($('sh_road').checked && bridgeDz() > 0) {
-    // bridges must stand out: if roads are drawn in the terrain colour (e.g. "Schwarzplan pur"), use the building colour
-    const rc = $('mainsep').checked ? pal.main : pal.road;
-    // roads in terrain colour: bridges take the green/accent slot so they differ from terrain AND buildings
-    c.bridge = rc !== pal.body ? rc : [pal.forest, pal.settl, pal.water].find(x => x && x !== pal.body) || rc;
+    // bridges always take the colour of the road they carry; with separate main-road colour, minor-road bridges get their own part
+    c.bridge = $('mainsep').checked ? pal.main : pal.road;
+    if ($('mainsep').checked && pal.main !== pal.road) c.bridge2 = pal.road;
   }
   if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
   if ($('title_on').checked) c.text = pal.text || pal.settl;
@@ -327,7 +327,7 @@ worker.onmessage = e => {
 };
 
 // ---------------------------------------------------------------- palettes
-const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && !k.startsWith('pin') && k !== 'bridge' && (k !== 'main' || $('mainsep').checked)); };
+const used = () => { const c = colorsParam(); return ROLES.filter(([k]) => k in c && !k.startsWith('pin') && k !== 'bridge' && k !== 'bridge2' && (k !== 'main' || $('mainsep').checked)); };
 function selFil(cur, label, onch) {
   const s = document.createElement('select'); s.setAttribute('aria-label', label);
   for (const [ser, list] of Object.entries(SERIES)) { const og = document.createElement('optgroup'); og.label = ser; for (const f of Object.keys(list)) { const o = document.createElement('option'); o.value = f; o.textContent = `${label}: ${f}`; if (f === cur) o.selected = true; og.appendChild(o); } s.appendChild(og); }
@@ -434,6 +434,7 @@ function stats() {
     ['Maßstab', '1:' + Math.round(scale).toLocaleString('de-DE')],
     ['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m, ${m.nlev} Stufen`], ['Überhöhung', `ca. ${fmt(exag)}-fach`],
     ['Detail', fmt(m.detail, 2) + ' mm' + (m.detail > p.detailMM + 1e-6 ? ' (für die Größe automatisch vergröbert)' : '')],
+    ...(m.bld ? [['Gebäudeinseln', m.bld.out.toLocaleString('de-DE') + (m.bld.raw !== m.bld.out ? ` (ohne Druckregel ${m.bld.raw.toLocaleString('de-DE')})` : '')]] : []),
     ['Dreiecke', tris.toLocaleString('de-DE')], ['Netzprüfung', bad ? `<b class="bad">${bad} Fehlerkanten</b>` : '<b class="ok">wasserdicht</b>']];
   $('stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
 }
@@ -482,7 +483,7 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
 // ---------------------------------------------------------------- product presets (sweet spot for a 0.4 mm nozzle, one 220 mm plate, 4 colours)
 const PRESET_BASE = { ontop: true, fmt: '1', side: 8, src: 'vt', bld: true, printer: '256', model: 220, levels: 4, step: 0.8, base: 1.6, smooth: 150, island: 4, detail: 0.2,
   city: true, bldh: 0.6, wdepth: 0.4, inlay: 0.2, sh_forest: true, sh_settl: true, sh_water: true, streams: true, snap: true, sh_road: true, sh_rail: true,
-  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, bridge: 0.8, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6 };
+  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, bridge: 0.8, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6, bmin: 0.4, bgap: 0.2, blone: false };
 function applyPreset(extra, palette, view, pin) {
   const d = { v: { ...PRESET_BASE, ...extra }, dist: 'equal', pal: { ...pal, ...PALS.find(p => p[0] === palette)[2] }, palName: palette, view, pin };
   applyDefaults(d); palGroup = PALS.find(p => p[0] === palette)[1]; $('q').value = 'Bremen';

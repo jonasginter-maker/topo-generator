@@ -131,6 +131,87 @@ export function dropDiagonals(f, lev, W, H, maxDiff = 0) {
   return g;
 }
 
+// ---------------------------------------------------------------- print rule for building footprints
+// structuring element of k cells diameter as [dr, dc] offsets: odd k = disc, even k = disc + 2x2 block
+export function elem(k) {
+  k = Math.max(1, k | 0);
+  const r = Math.floor((k - 1) / 2), disc = [];
+  for (let dr = -r; dr <= r; dr++) for (let dc = -r; dc <= r; dc++) if (dr * dr + dc * dc <= r * r + 0.3) disc.push([dr, dc]);
+  if (k % 2) return disc;
+  const seen = new Set(), out = [];
+  for (const [dr, dc] of disc) for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) { const key = (dr + a) + ',' + (dc + b); if (!seen.has(key)) { seen.add(key); out.push([dr + a, dc + b]); } }
+  return out;
+}
+// dilation by B (optionally only into limit[] cells) / erosion by B (cells outside the grid count as set)
+function dilateE(m, W, H, B, limit = null) {
+  const o = Uint8Array.from(m);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    if (!m[r * W + c]) continue;
+    for (const [dr, dc] of B) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue; const j = rr * W + cc; if (!limit || limit[j]) o[j] = 1; }
+  }
+  return o;
+}
+function erodeE(m, W, H, B) {
+  const o = new Uint8Array(W * H);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const i = r * W + c; if (!m[i]) continue;
+    let ok = 1;
+    for (const [dr, dc] of B) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue; if (!m[rr * W + cc]) { ok = 0; break; } }
+    o[i] = ok;
+  }
+  return o;
+}
+// connected components (4-neighbourhood): labels + cell count
+export function components(m, W, H) {
+  const lab = new Int32Array(W * H).fill(-1), stack = new Int32Array(W * H); let n = 0;
+  for (let s = 0; s < W * H; s++) {
+    if (!m[s] || lab[s] >= 0) continue;
+    let top = 0; stack[top++] = s; lab[s] = n;
+    while (top) {
+      const i = stack[--top], r = (i / W) | 0, c = i - r * W;
+      if (c > 0 && m[i - 1] && lab[i - 1] < 0) { lab[i - 1] = n; stack[top++] = i - 1; }
+      if (c < W - 1 && m[i + 1] && lab[i + 1] < 0) { lab[i + 1] = n; stack[top++] = i + 1; }
+      if (r > 0 && m[i - W] && lab[i - W] < 0) { lab[i - W] = n; stack[top++] = i - W; }
+      if (r < H - 1 && m[i + W] && lab[i + W] < 0) { lab[i + W] = n; stack[top++] = i + W; }
+    }
+    n++;
+  }
+  return { lab, n };
+}
+// Everything the nozzle can show stays; what is finer is pulled to the nearest printable state, never just deleted:
+//  1. gaps narrower than gapMM (between buildings, and between a building and a road / water edge) are filled
+//  2. parts narrower than minMM (rows of houses, wings) are thickened to minMM, so lines stay lines
+//  3. specks (single small houses) are dropped, or kept as one minimum-size dot with lone = 'dot'
+// blocked[] = roads, rail, water: never built over, so merging stops at every drawn street.
+export function printableBuildings(bld, blocked, W, H, px, o) {
+  const N = W * H, raw = components(bld, W, H).n;
+  const gapPx = Math.round((o.gapMM || 0) / px), minPx = Math.round((o.minMM || 0) / px);
+  if (gapPx < 1 && minPx < 2) return { mask: bld, raw, out: raw };
+  const free = new Uint8Array(N); for (let i = 0; i < N; i++) free[i] = blocked[i] ? 0 : 1;
+  const Bg = elem(gapPx + 1), Bm = elem(Math.max(1, minPx));
+  const close = x => {
+    if (gapPx < 1) return x;
+    const d = dilateE(x, W, H, Bg, free), u = new Uint8Array(N);
+    for (let i = 0; i < N; i++) u[i] = d[i] || blocked[i] ? 1 : 0;
+    const e = erodeE(u, W, H, Bg), out = new Uint8Array(N);
+    for (let i = 0; i < N; i++) out[i] = x[i] || (e[i] && d[i] && free[i]) ? 1 : 0;
+    return out;
+  };
+  const open = x => minPx < 2 ? x : dilateE(erodeE(x, W, H, Bm), W, H, Bm);
+  let m = close(bld);
+  if (minPx >= 2) {
+    const core = open(m), thin = new Uint8Array(N);
+    for (let i = 0; i < N; i++) thin[i] = m[i] && !core[i] ? 1 : 0;
+    // thin remainder: pieces with enough substance are thickened, specks go (or become a dot)
+    const grow = cleanSmall(thin, W, H, o.lone === 'dot' ? 2 : Math.max(3, minPx + 2));
+    const fat = dilateE(grow, W, H, Bm, free);
+    m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = core[i] || fat[i] ? 1 : 0;
+    // thickening narrows gaps and may leave slivers at road edges: one more pass
+    m = open(close(m));
+  }
+  return { mask: m, raw, out: components(m, W, H).n };
+}
+
 // ---------------------------------------------------------------- terrain levels
 export function computeLevels(dem, W, H, p) {
   const cell = p.cellM;
@@ -212,6 +293,13 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   road = cleanSmall(road, W, H, minF);
   settl = and(settl, not(rail)); forest = and(forest, not(rail));
   settl = and(settl, and(not(road), not(water)));
+  // buildings: print rule (min width, min gap, lone houses); streets, rail and water keep cutting the blocks
+  let bldStats = null;
+  if (p.useBuildings && p.bld) {
+    const blocked = new Uint8Array(N); for (let i = 0; i < N; i++) blocked[i] = road[i] || water[i] || rail[i] ? 1 : 0;
+    const r = printableBuildings(settl, blocked, W, H, px, p.bld);
+    settl = r.mask; bldStats = { raw: r.raw, out: r.out };
+  }
   forest = and(forest, and(not(road), and(not(water), not(settl))));
   // per-terrace sliver cleanup for area features (settlement, forest)
   const sl = Math.max(1, Math.round(p.sliverMM / px / 2));
@@ -229,11 +317,11 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const role = new Uint8Array(N);
   for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : rail[i] ? 7 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
   // bridges / flyovers: road cells of bridge ways become their own raised role
-  if (masks.bridge && p.colors.bridge) for (let i = 0; i < N; i++) if (masks.bridge[i] && (role[i] === 4 || role[i] === 5)) role[i] = 10;
+  if (masks.bridge && p.colors.bridge) for (let i = 0; i < N; i++) if (masks.bridge[i] && (role[i] === 4 || role[i] === 5)) role[i] = role[i] === 4 && p.colors.bridge2 ? 11 : 10;   // 11 = bridge of a non-main road when main roads have their own colour
   if (route) for (let i = 0; i < N; i++) if (route[i]) role[i] = 8;
   const under = new Uint8Array(N);
   if (masks.pin1) for (let i = 0; i < N; i++) if (masks.pin1[i] || masks.pin2[i]) role[i] = 6;
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge', 'bridge2'];
   const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
@@ -243,9 +331,10 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // under[i] = 1 + role of what lies beneath a free deck (water, a road crossing below, or plain terrain); supports (ends, pillars) stay solid
   const ground = masks.groundRoad, mainG = masks.groundMain, sup = masks.bridgeSupport;
   const topOff = r => !r ? 0 : own[r] ? Math.min(0, dz[r]) : dz[r];
-  if (p.bridgeSpan) for (let i = 0; i < N; i++) if (role[i] === 10 && !(sup && sup[i])) {
+  const isBr = r => r === 10 || r === 11;
+  if (p.bridgeSpan) for (let i = 0; i < N; i++) if (isBr(role[i]) && !(sup && sup[i])) {
     const ur = water0[i] && shown[3] ? 3 : ground && ground[i] ? (mainG && mainG[i] && shown[5] ? 5 : shown[4] ? 4 : 0) : 0;
-    if (dz[10] - topOff(ur) >= 4) under[i] = ur + 1;
+    if (dz[role[i]] - topOff(ur) >= 4) under[i] = ur + 1;
   }
   const bodyTop = i => {
     const r = role[i], zt = base + lev[i] * step;
@@ -257,7 +346,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   for (let it = 0; it < 30; it++) {
     let changed = 0;
     // diagonal-only contacts inside each part group (same level)
-    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(gkey).filter(Boolean))];
+    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(gkey).filter(Boolean))];
     for (const k of keys) {
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && gkey(role[i]) === k) || (under[i] > 1 && gkey(under[i] - 1) === k)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
@@ -265,8 +354,8 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       const d = dropDiagonals(m, lev, W, H, md);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && gkey(role[i]) !== k) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
       // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
-      if (p.bridgeSpan && k === gkey(10)) {
-        const m2 = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (m[i] && d[i] && !(under[i] && role[i] === 10)) m2[i] = 1; else if (under[i] && role[i] === 10) any = 1;
+      if (p.bridgeSpan && (k === gkey(10) || k === gkey(11))) {
+        const m2 = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (m[i] && d[i] && !(under[i] && isBr(role[i]))) m2[i] = 1; else if (under[i] && isBr(role[i])) any = 1;
         if (any) { const d2 = dropDiagonals(m2, lev, W, H, md); for (let i = 0; i < N; i++) if (m2[i] && !d2[i]) { role[i] = 0; changed++; } }
       }
     }
@@ -292,7 +381,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       }
     } else pin2 = dropDiagonals(pin2, lev, W, H, 999);
   }
-  return { lev, role, cls: role, pin2, under };
+  return { lev, role, cls: role, pin2, under, bldStats };
 }
 
 // ---------------------------------------------------------------- mesh
@@ -424,7 +513,7 @@ export function checkMesh(m) {
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
 export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge', 'bridge2'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
@@ -450,7 +539,7 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
       const u = under[i] - 1; let wTop;
       if (u && own[u]) { const zw = zt + Math.min(0, dz[u]); T0[i] = zw - inl; wTop = zt + dz[u]; const g = grp(p.colors[RN[u]] + '|' + dz[u], p.colors[RN[u]], RN[u]); g.B[i] = zw - inl; g.T[i] = wTop; }
       else { T0[i] = wTop = zt + (u ? dz[u] : 0); }
-      const top = zt + dz[10], g = grp(p.colors.bridge + '|' + dz[10], p.colors.bridge, 'bridge');
+      const bn = RN[r], top = zt + dz[r], g = grp(p.colors[bn] + '|' + dz[r], p.colors[bn], bn);
       g.B[i] = Math.max(top - 6, wTop + 2); g.T[i] = top; continue;
     }
     if (!own[r]) { T0[i] = zt + dz[r]; continue; }
