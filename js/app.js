@@ -80,7 +80,8 @@ $('sform').onsubmit = async e => {
 const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
   island: v => v + ' mm²', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
-$('side').addEventListener('input', () => { drawMap(); $('bld').disabled = +$('side').value > 10; if ($('bld').disabled) $('bld').checked = false; });
+const bldGate = () => { $('bld').disabled = +$('side').value > 10; if ($('bld').disabled) $('bld').checked = false; };
+$('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
 const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep'];
@@ -112,7 +113,7 @@ const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys
 // ---------------------------------------------------------------- worker
 $('load').onclick = () => {
   if (st.busy) return;
-  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked;
+  st.busy = true; $('load').disabled = true; st.buildings = $('bld').checked && +$('side').value <= 10;
   showProg('Lade Daten …', 0); setTab('view');
   worker.postMessage({ type: 'load', lat: st.lat, lon: st.lon, sideM: +$('side').value * 1000, buildings: st.buildings });
 };

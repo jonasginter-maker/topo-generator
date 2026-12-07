@@ -40,9 +40,10 @@ export async function fetchDEM(frame, cellM, progress) {
     const url = TILE.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
     let blob;
     for (let a = 0; a < 3; a++) {
-      try { const r = await fetch(url); if (!r.ok) throw new Error(r.status); blob = await r.blob(); break; }
+      try { const r = await fetch(url); if (r.status === 404) { blob = null; break; } if (!r.ok) throw new Error(r.status); blob = await r.blob(); break; }
       catch (e) { if (a === 2) throw new Error('Höhendaten nicht erreichbar: ' + e.message); await new Promise(s => setTimeout(s, 800 * (a + 1))); }
     }
+    if (!blob) { done++; progress && progress(done / total); return; }  // missing tile (e.g. open sea) -> 0 m
     const bmp = await createImageBitmap(blob);
     const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d', { willReadFrequently: true });
     cx.drawImage(bmp, 0, 0); const d = cx.getImageData(0, 0, 256, 256).data;
@@ -98,7 +99,7 @@ export async function fetchOSM(frame, opt, progress) {
   ];
   if (opt.buildings) qs.push(['Gebäude', `[out:json][timeout:240];way["building"]${bb};out geom;`]);
   const els = [];
-  for (const [l, q] of qs) els.push(...await overpass(q, 'Lade ' + l, progress));
+  for (const [l, q] of qs) { const part = await overpass(q, 'Lade ' + l, progress); for (const x of part) els.push(x); }
   return els;
 }
 
