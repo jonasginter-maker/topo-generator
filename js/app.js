@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=13';
-import { geocode } from './data.js?v=13';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=13';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=14';
+import { geocode } from './data.js?v=14';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=14';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -21,7 +21,7 @@ const SERIES = {
 };
 const FIL = Object.assign({}, ...Object.values(SERIES));
 const seriesOf = f => Object.keys(SERIES).find(s => f in SERIES[s]);
-const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
+const ROLES = [['body', 'Gelände / Offenland'], ['forest', 'Wald'], ['settl', 'Siedlung'], ['water', 'Wasser'], ['road', 'Straßen'], ['main', 'Hauptstraßen'], ['rail', 'Bahngleise'], ['route', 'Route (GPX)'], ['text', 'Titel-Schrift'], ['pin', 'Pin'], ['pin2', 'Pin 2. Farbe']];
 const P = (n, g, body, forest, settl, water, road, main) => [n, g, { body, forest, settl, water, road: road || body, main: main || road || body, rail: main || road || body }];
 const PALS = [
   P('Schwarzplan', 'Grafisch', 'Ivory White', 'Ash Gray', 'Charcoal', 'Ice Blue', 'Charcoal'),
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=13', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=14', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -106,13 +106,14 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const bldGate = () => { $('bld').disabled = +$('side').value > 16; if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w'];
+['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
 $('rc_minor').addEventListener('change', () => {
@@ -124,12 +125,14 @@ function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttri
 
 function params() {
   return {
-    modelMM: +$('model').value, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
+    modelMM: +$('model').value, tileMaxMM: tileMax(),
+    title: $('title_on').checked ? { text: $('title_t').value.trim() || defTitle(), sub: $('title_s').value.trim() || defSub(), hMM: +$('title_h').value } : null,
+    route: $('route_on').checked && st.gpx ? { wMM: +$('route_w').value } : null, detailMM: +$('detail').value, levels: +$('levels').value, distribution: dist, stepMM: +$('step').value, baseMM: +$('base').value,
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
-    dz: $('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {},
+    dz: { ...($('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), text: +$('title_dz').value },
     waterFlat: $('city').checked ? 99 : 1,
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
     roadClasses: { main: $('rc_main').checked, mid: $('rc_mid').checked, minor: $('rc_minor').checked },
@@ -151,11 +154,50 @@ function colorsParam() {
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
   if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
+  if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
+  if ($('title_on').checked) c.text = pal.text || pal.main || pal.road || pal.settl;
   if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge', 'modell', 'stadion'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
   return c;
 }
 // partition of roles into colour groups; same partition => recolour only
 const partition = c => JSON.stringify(Object.keys(c).sort().map(k => Object.keys(c).filter(j => c[j] === c[k]).sort().join('+')));
+// ---------------------------------------------------------------- bed, tiles, title, GPX
+// usable tile size = bed minus room for the prime tower on one side (36 mm, as on the P1P with 220 mm tiles)
+const tileMax = () => +$('printer').value - 36;
+const defTitle = () => { const q = $('q').value.trim(); return (q ? q.split(',')[0] : 'Stufenkarte').toUpperCase(); };
+const defSub = () => { const ns = st.lat >= 0 ? 'N' : 'S', ew = st.lon >= 0 ? 'E' : 'W'; return `${fmt(Math.abs(st.lat), 4)}° ${ns} · ${fmt(Math.abs(st.lon), 4)}° ${ew}`; };
+function tileInfo() {
+  const tot = +$('model').value, strip = $('title_on').checked ? +$('title_h').value : 0, map = tot - strip, tm = tileMax();
+  const nx = Math.ceil(map / tm - 1e-6), ny = Math.ceil(tot / tm - 1e-6);
+  return { tot, map, strip, nx, ny, tw: map / nx, th: tot / ny, tm };
+}
+function tileNote() {
+  const t = tileInfo(), n = t.nx * t.ny;
+  $('tilenote').innerHTML = `Druck: ${fmt(t.map, 0)} × ${fmt(t.tot, 0)} mm` + (t.strip ? ` (Karte ${fmt(t.map, 0)} mm + Titel ${t.strip} mm)` : '') +
+    (n > 1 ? ` → <b>${t.nx} × ${t.ny} Kacheln</b> à ${fmt(t.tw, 0)} × ${fmt(t.th, 0)} mm, je eine eigene 3MF.` : ' → 1 Platte.') +
+    ` Max. ${t.tm} mm pro Kachel, damit der Spülturm noch auf das Druckbett passt.`;
+}
+['model', 'printer', 'title_on', 'title_h'].forEach(id => $(id).addEventListener('input', tileNote));
+$('printer').addEventListener('change', tileNote);
+$('title_on').addEventListener('change', () => { $('titlebox').style.display = $('title_on').checked ? 'block' : 'none'; $('title_t').placeholder = 'Titel (leer = ' + defTitle() + ')'; $('title_s').placeholder = 'Untertitel (leer = ' + defSub() + ')'; tileNote(); drawPals(); });
+$('route_on').addEventListener('change', () => { $('routebox').style.display = $('route_on').checked ? 'block' : 'none'; drawPals(); });
+st.gpx = null;
+$('gpx').addEventListener('change', async () => {
+  const f = $('gpx').files[0]; if (!f) return;
+  try {
+    const doc = new DOMParser().parseFromString(await f.text(), 'application/xml');
+    const segs = [];
+    for (const sel of ['trkseg', 'rte']) for (const s of doc.getElementsByTagName(sel)) {
+      const pts = [...s.querySelectorAll('trkpt, rtept')].map(p => [+p.getAttribute('lat'), +p.getAttribute('lon')]).filter(([a, b]) => isFinite(a) && isFinite(b));
+      if (pts.length > 1) segs.push(pts);
+    }
+    if (!segs.length) throw new Error('keine Track- oder Routenpunkte gefunden');
+    let n = 0, km = 0; for (const sg of segs) { n += sg.length; for (let i = 1; i < sg.length; i++) { const [a, b] = sg[i - 1], [c, d] = sg[i]; km += 6371 * Math.hypot((c - a) * D2R, (d - b) * D2R * Math.cos(a * D2R)); } }
+    st.gpx = segs; worker.postMessage({ type: 'gpx', segs });
+    $('gpxnote').textContent = `„${f.name}“: ${n} Punkte, ${fmt(km)} km. Teile außerhalb des Ausschnitts werden abgeschnitten.`;
+    drawPals(); rebuild();
+  } catch (e) { $('gpxnote').textContent = 'GPX-Fehler: ' + e.message; }
+});
 // ---------------------------------------------------------------- pin
 st.pin = null; let pinClick = false;
 const pinOn = () => $('pin_on').checked && !!st.pin;
@@ -292,58 +334,82 @@ const group = new THREE.Group(); group.rotation.x = -Math.PI / 2; scene.add(grou
 function resize() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view);
 (function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); })();
-const meshes = {};
+const meshes = {};   // key "tileIndex|part"
+const allParts = m => m.tiles.flatMap((t, ti) => Object.entries(t.parts).map(([k, p]) => [ti + '|' + k, p]));
 function showModel(m) {
   const first = !group.children.length;
   for (const k of Object.keys(meshes)) { group.remove(meshes[k]); meshes[k].geometry.dispose(); delete meshes[k]; }
-  const S = m.W * m.pxMM;
-  for (const [k, part] of Object.entries(m.parts)) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(part.pos, 3)); g.setIndex(new THREE.BufferAttribute(part.idx, 1));
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FIL[part.color] || '#888', flatShading: true, roughness: 0.92, metalness: 0 }));
-    mesh.position.set(-S / 2, -S / 2, 0); meshes[k] = mesh; group.add(mesh);
-  }
-  if (first) { cam.position.set(0, S * 1.25, S * 1.45); ctl.target.set(0, 0, 0); }
+  const gap = m.tiles.length > 1 ? 3 : 0, TW = m.totW + gap * (m.nx - 1), TH = m.totH + gap * (m.ny - 1);
+  m.tiles.forEach((t, ti) => {
+    for (const [k, part] of Object.entries(t.parts)) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(part.pos, 3)); g.setIndex(new THREE.BufferAttribute(part.idx, 1));
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FIL[part.color] || '#888', flatShading: true, roughness: 0.92, metalness: 0 }));
+      mesh.position.set(t.x0 + gap * t.ix - TW / 2, t.y0 + gap * (m.ny - 1 - t.iy) - TH / 2, 0); meshes[ti + '|' + k] = mesh; group.add(mesh);
+    }
+  });
+  const S = Math.max(TW, TH);
+  if (first || Math.abs(S - (st.viewS || S)) > S * 0.2) { cam.position.set(0, S * 1.25, S * 1.45); ctl.target.set(0, 0, 0); }
+  st.viewS = S;
   ctl.maxDistance = S * 4; drawPals();
 }
 function paletteChanged() {
   if (!st.built) return;
   const now = colorsParam(), old = st.built.colors;
   if (partition(now) !== partition(old)) { rebuild(); return; }
-  for (const pt of Object.values(st.built.parts)) pt.color = now[pt.roles[0]];
+  for (const [, pt] of allParts(st.built)) pt.color = now[pt.roles[0]];
   st.built.colors = now; recolor(); stats();
 }
-function recolor() { for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[st.built.parts[k].color] || '#888'); }
+function recolor() { const P = Object.fromEntries(allParts(st.built)); for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[P[k].color] || '#888'); }
 
 function stats() {
   const m = st.built, p = params(); if (!m) return;
-  let tris = 0, bad = 0; for (const v of Object.values(m.info)) { tris += v.tris; bad += v.badEdges; }
-  const scale = (+$('side').value * 1e6) / p.modelMM, exag = p.stepMM / ((m.zmax - m.zmin) / m.nlev * 1000 / scale);
-  const rows = [['Modell', `${p.modelMM} × ${p.modelMM} × ${fmt(p.baseMM + (m.nlev - 1) * p.stepMM)} mm`], ['Maßstab', '1:' + Math.round(scale).toLocaleString('de-DE')],
+  let tris = 0, bad = 0; for (const t of m.tiles) for (const v of Object.values(t.info)) { tris += v.tris; bad += v.badEdges; }
+  const scale = (+$('side').value * 1e6) / m.mapMM, exag = p.stepMM / ((m.zmax - m.zmin) / m.nlev * 1000 / scale);
+  const bed = +$('printer').value, tw = Math.max(...m.tiles.map(t => t.w)), th = Math.max(...m.tiles.map(t => t.h));
+  const fits = Math.min(tw, th) <= bed - 36 && Math.max(tw, th) <= bed - 4;
+  const rows = [['Modell', `${fmt(m.totW, 0)} × ${fmt(m.totH, 0)} × ${fmt(p.baseMM + (m.nlev - 1) * p.stepMM)} mm`],
+    ['Kacheln', m.tiles.length > 1 ? `${m.nx} × ${m.ny} à ${fmt(tw, 0)} × ${fmt(th, 0)} mm` : '1'],
+    ['Druckbett', fits ? `<b class="ok">passt, Platz für Spülturm</b>` : `<b class="bad">zu groß für ${bed} mm</b>`],
+    ['Maßstab', '1:' + Math.round(scale).toLocaleString('de-DE')],
     ['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m, ${m.nlev} Stufen`], ['Überhöhung', `ca. ${fmt(exag)}-fach`],
+    ['Detail', fmt(m.detail, 2) + ' mm' + (m.detail > p.detailMM + 1e-6 ? ' (für die Größe automatisch vergröbert)' : '')],
     ['Dreiecke', tris.toLocaleString('de-DE')], ['Netzprüfung', bad ? `<b class="bad">${bad} Fehlerkanten</b>` : '<b class="ok">wasserdicht</b>']];
   $('stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
 }
 
 // ---------------------------------------------------------------- export
-function groups() {
+function groups(tile) {
   const m = st.built, c = m.colors;
-  const used = new Set(Object.values(m.parts).map(p => p.color)), cols = slotOrder(c).filter(x => used.has(x));
-  const ps = Object.values(m.parts).sort((a, b) => cols.indexOf(a.color) - cols.indexOf(b.color));
+  const used = new Set(m.tiles.flatMap(t => Object.values(t.parts).map(p => p.color))), cols = slotOrder(c).filter(x => used.has(x));
+  const ps = Object.values(tile.parts).sort((a, b) => cols.indexOf(a.color) - cols.indexOf(b.color));
   return ps.map((pt, i) => {
     const slot = cols.indexOf(pt.color) + 1, roles = pt.roles.map(r => ROLES.find(x => x[0] === r)[1]);
     return { slot, name: `Slot ${slot} ${pt.color} (${roles.join(', ')})`, file: `slot${slot}_${pt.color.replace(/[^A-Za-z0-9]+/g, '_')}_${i + 1}`, hex: FIL[pt.color], mesh: pt };
   });
 }
+const tileName = t => String.fromCharCode(65 + t.iy) + (t.ix + 1);   // A1 = top left
 const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';
 function readme(gs) {
   const p = params();
-  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${p.modelMM} mm · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${fmt(st.built.totW, 0)} × ${fmt(st.built.totH, 0)} mm${st.built.tiles.length > 1 ? ` in ${st.built.nx} × ${st.built.ny} Kacheln (A1 = oben links, Buchstabe = Zeile, Zahl = Spalte)` : ''} · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
 }
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 async function busyDo(label, fn) { showProg(label, null); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (e) { status('Export-Fehler: ' + e.message); } hideProg(); }
-$('x3mf').onclick = () => busyDo('Erzeuge 3MF …', async () => save(await threeMF(groups()), slug() + '.3mf'));
-$('xstl').onclick = () => busyDo('Erzeuge STL-Paket …', async () => { const gs = groups(); save(await zip([...gs.map(g => [g.file + '.stl', stl(g.mesh, g.name)]), ['LIESMICH.txt', new TextEncoder().encode(readme(gs))]]), slug() + '_stl.zip'); });
+$('x3mf').onclick = () => busyDo('Erzeuge 3MF …', async () => {
+  const m = st.built;
+  if (m.tiles.length === 1) { save(await threeMF(groups(m.tiles[0])), slug() + '.3mf'); return; }
+  const files = [];
+  for (const t of m.tiles) files.push([`${slug()}_kachel_${tileName(t)}.3mf`, new Uint8Array(await (await threeMF(groups(t))).arrayBuffer())]);
+  files.push(['LIESMICH.txt', new TextEncoder().encode(readme(groups(m.tiles[0])))]);
+  save(await zip(files), slug() + '_kacheln_3mf.zip');
+});
+$('xstl').onclick = () => busyDo('Erzeuge STL-Paket …', async () => {
+  const m = st.built, files = [];
+  for (const t of m.tiles) { const pre = m.tiles.length > 1 ? `kachel_${tileName(t)}/` : ''; for (const g of groups(t)) files.push([pre + g.file + '.stl', stl(g.mesh, g.name)]); }
+  files.push(['LIESMICH.txt', new TextEncoder().encode(readme(groups(m.tiles[0])))]);
+  save(await zip(files), slug() + '_stl.zip');
+});
 $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
   const m = st.built, W = m.W, px = m.pxMM, S = W * px, N = W * m.H;
   let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}mm" height="${S}mm" viewBox="0 0 ${S} ${S}">\n`;
@@ -353,4 +419,4 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
   save(new Blob([out + '</svg>'], { type: 'image/svg+xml' }), slug() + '_ebenen.svg');
 });
 
-pinUI(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');
+pinUI(); tileNote(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');

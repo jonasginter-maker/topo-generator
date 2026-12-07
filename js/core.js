@@ -177,6 +177,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   const minF = Math.max(2, Math.round((p.minLineMM / px) ** 2));
   let { forest, settl, water, road, main } = masks;
   let rail = masks.rail || new Uint8Array(W * H);
+  const route = masks.route ? cleanSmall(masks.route, W, H, Math.max(2, Math.round((p.minLineMM / px) ** 2))) : null;
   // water on the valley floor
   if (p.snapWater) {
     const rad = Math.max(1, Math.round(p.snapMM / px));
@@ -226,8 +227,9 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // role per cell (priority main > road > water > settlement > forest)
   const role = new Uint8Array(N);
   for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : rail[i] ? 7 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+  if (route) for (let i = 0; i < N; i++) if (route[i]) role[i] = 8;
   if (masks.pin1) for (let i = 0; i < N; i++) if (masks.pin1[i] || masks.pin2[i]) role[i] = 6;
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text'];
   const u = mm => Math.round(mm * 10), inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));
@@ -240,7 +242,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   for (let it = 0; it < 30; it++) {
     let changed = 0;
     // diagonal-only contacts inside each part group (same level)
-    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7].map(gkey).filter(Boolean))];
+    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9].map(gkey).filter(Boolean))];
     for (const k of keys) {
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (role[i] && gkey(role[i]) === k) m[i] = 1;
       const d = dropDiagonals(m, lev, W, H, k === 'pin' ? 999 : 0);
@@ -400,7 +402,7 @@ export function checkMesh(m) {
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
 export function buildParts(lev, role, W, H, p, pin2 = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
-  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail'];
+  const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
   const dz = RN.map(k => u((p.dz && p.dz[k]) || 0));
   const own = RN.map(k => k === 'pin' || (k !== 'body' && !!p.colors[k] && p.colors[k] !== p.colors.body));

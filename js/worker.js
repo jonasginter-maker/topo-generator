@@ -1,13 +1,13 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify } from './data.js?v=13';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium } from './core.js?v=13';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify } from './data.js?v=14';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=14';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
 const ROAD_CLASS = { runway: 'main', taxiway: 'main', motorway: 'main', trunk: 'main', primary: 'main', motorway_link: 'main', trunk_link: 'main', primary_link: 'main',
   secondary: 'mid', tertiary: 'mid', secondary_link: 'mid', tertiary_link: 'mid', unclassified: 'minor', residential: 'minor', living_street: 'minor' };
 
-let MODEL = null, STADIUM = null;   // {pos: Float32Array, idx: Uint32Array, min:[x,y,z], max:[x,y,z]}
+let MODEL = null, STADIUM = null, GPX = null;   // GPX: [[lat, lon], ...] per track segment   // {pos: Float32Array, idx: Uint32Array, min:[x,y,z], max:[x,y,z]}
 let S = { frame: null, dem: null, feats: null, demGrid: null, demN: 0 };
 const post = (type, data, transfer) => self.postMessage({ type, ...data }, transfer || []);
 const prog = (msg, f) => post('progress', { msg, f });
@@ -16,6 +16,7 @@ self.onmessage = async e => {
   const m = e.data;
   try {
     if (m.type === 'model') { MODEL = m.model; return; }
+    if (m.type === 'gpx') { GPX = m.segs; return; }
     if (m.type === 'minor') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       await fetchMinor(S.frame, msg => prog(msg + ' …', 0.5), part => { for (const x of classify(part, S.frame).roads) S.feats.roads.push(x); });
@@ -37,41 +38,75 @@ self.onmessage = async e => {
       post('loaded', { relief: S.relief, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
-      const p = m.p, N = Math.round(p.modelMM / p.detailMM);
+      const p = m.p;
+      // total print height = map + title strip; map is square
+      const stripMM = p.title ? p.title.hMM : 0, mapMM = p.modelMM - stripMM;
+      let detail = p.detailMM, N = Math.round(mapMM / detail);
+      if (N > 3000) { N = 3000; detail = mapMM / N; }
       if (S.demN !== N) { prog('Höhenraster …', 0.1); S.demGrid = sampleDEM(S.dem, S.frame, N, N); S.demN = N; }
-      const W = N, H = N, pxMM = p.modelMM / N, cellM = S.frame.sideM / N;
+      const W = N, H = N, pxMM = mapMM / N, cellM = S.frame.sideM / N;
       const q = { ...p, pxMM, cellM };
-      prog('Stufen …', 0.25);
+      prog('Stufen …', 0.2);
       const L = computeLevels(S.demGrid, W, H, q);
-      prog('Kartenteile …', 0.45);
+      prog('Kartenteile …', 0.35);
       const masks = rasterize(S.feats, S.frame, W, H, pxMM, p);
       for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) masks[k].fill(0);
       if (!p.show.road) masks.main.fill(0);
       if (!p.show.rail) masks.rail.fill(0);
+      if (p.route && GPX) masks.route = drawRoute(S.frame, W, H, pxMM, p.route.wMM);
       let placed = null;
       if (p.pin && p.pin.on && (p.pin.shape === 'modell' || p.pin.shape === 'stadion')) { const src = p.pin.shape === 'stadion' ? (STADIUM ||= makeStadium()) : MODEL; if (src) placed = placeModel(S.frame, W, H, pxMM, p.pin, src); if (placed) { masks.pin1 = placed.foot; masks.pin2 = new Uint8Array(W * H); } }
       else if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
       const F = arrangeFeatures(L.lev, masks, W, H, q);
-      prog('3D-Netz …', 0.65);
-      const parts = buildParts(F.lev, F.role, W, H, q, F.pin2);
-      if (placed) {
-        let top = -Infinity; for (let i = 0; i < W * H; i++) if (F.role[i] === 6) top = Math.max(top, Math.round((q.baseMM + F.lev[i] * q.stepMM + p.pin.heightMM) * 10));
-        if (top > -Infinity) {
-          const z0 = top / 10 - 0.2, pos = placed.pos;
-          for (let v = 2; v < pos.length; v += 3) pos[v] += z0;
-          parts.model = { mesh: { pos, idx: placed.idx }, color: p.colors.pin2, roles: ['pin2'] };
+      // title strip below the map (south), on the lowest level, raised text
+      const Hs = stripMM ? Math.round(stripMM / pxMM) : 0, HT = H + Hs;
+      let lev = F.lev, role = F.role, pin2 = F.pin2;
+      if (Hs) {
+        lev = new Int32Array(W * HT); lev.set(F.lev);
+        role = new Uint8Array(W * HT); role.set(F.role);
+        if (pin2) { const t = new Uint8Array(W * HT); t.set(pin2); pin2 = t; }
+        const txt = drawTitle(W, Hs, pxMM, p.title);
+        const d = dropDiagonals(txt, new Int32Array(W * Hs), W, Hs, 0);
+        if (p.colors.text) for (let k = 0; k < W * Hs; k++) if (d[k]) role[W * H + k] = 9;
+      }
+      // tiles: split the whole print into bed-sized pieces
+      const totW = W * pxMM, totH = HT * pxMM;
+      const nx = Math.max(1, Math.ceil(totW / p.tileMaxMM - 1e-6)), ny = Math.max(1, Math.ceil(totH / p.tileMaxMM - 1e-6));
+      const cx = k => Math.round(W * k / nx), cy = k => Math.round(HT * k / ny);
+      // model placement: global mesh coords use H (map rows); shift for the strip rows
+      if (placed) for (let v = 1; v < placed.pos.length; v += 3) placed.pos[v] += Hs * pxMM;
+      const tiles = [], tr = [];
+      let tri = 0;
+      for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
+        prog(nx * ny > 1 ? `3D-Netz Kachel ${ty * nx + tx + 1}/${nx * ny} …` : '3D-Netz …', 0.55 + 0.4 * (ty * nx + tx) / (nx * ny));
+        const c0 = cx(tx), c1 = cx(tx + 1), r0 = cy(ty), r1 = cy(ty + 1), w = c1 - c0, h = r1 - r0;
+        const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null;
+        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; if (sp) sp[k] = pin2[g]; }
+        const parts = buildParts(sl, sr, w, h, q, sp);
+        if (placed) {
+          // the model goes to the tile holding the pin centre
+          const pcx = placed.cx, pcy = placed.cy;
+          if (pcx >= c0 && pcx < c1 && pcy >= r0 && pcy < r1) {
+            let top = -Infinity; for (let k = 0; k < w * h; k++) if (sr[k] === 6) top = Math.max(top, Math.round((q.baseMM + sl[k] * q.stepMM + p.pin.heightMM) * 10));
+            if (top > -Infinity) {
+              const pos = Float32Array.from(placed.pos), dx = c0 * pxMM, dy = (HT - r0 - h) * pxMM, z0 = top / 10 - 0.2;
+              for (let v = 0; v < pos.length; v += 3) { pos[v] -= dx; pos[v + 1] -= dy; pos[v + 2] += z0; }
+              parts.model = { mesh: { pos, idx: Uint32Array.from(placed.idx) }, color: p.colors.pin2, roles: ['pin2'] };
+            }
+          }
         }
+        const out = {}, info = {};
+        for (const [k, pt] of Object.entries(parts)) {
+          info[k] = checkMesh(pt.mesh); tri += info[k].tris;
+          out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
+          tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
+        }
+        tiles.push({ parts: out, info, ix: tx, iy: ty, x0: c0 * pxMM, y0: (HT - r0 - h) * pxMM, w: w * pxMM, h: h * pxMM });
       }
-      const out = {}, info = {}, tr = [];
-      for (const [k, pt] of Object.entries(parts)) {
-        info[k] = checkMesh(pt.mesh);
-        out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
-        tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
-      }
-      const lev8 = new Uint8Array(F.lev), cls = F.cls;
+      const lev8 = new Uint8Array(lev), cls = role;
       tr.push(lev8.buffer, cls.buffer);
       let nlev = 0; for (const v of F.lev) nlev = Math.max(nlev, v + 1);
-      post('built', { parts: out, info, W, H, pxMM, lev: lev8, cls, zmin: L.zmin, zmax: L.zmax, th: L.th, nlev, colors: p.colors, seq: m.seq }, tr);
+      post('built', { tiles, nx, ny, W, H: HT, mapH: H, pxMM, detail, mapMM, totW, totH, lev: lev8, cls, zmin: L.zmin, zmax: L.zmax, th: L.th, nlev, colors: p.colors, seq: m.seq }, tr);
     }
   } catch (err) { post('error', { msg: err.message || String(err), seq: m.seq }); }
 };
@@ -126,7 +161,29 @@ function placeModel(frame, W, H, pxMM, pin, M) {
   while (st.length) { const i = st.pop(); if (out[i] || foot[i]) continue; out[i] = 1; const r = (i / W) | 0, cc = i % W;
     if (cc > 0) st.push(i - 1); if (cc < W - 1) st.push(i + 1); if (r > 0) st.push(i - W); if (r < H - 1) st.push(i + W); }
   for (let i = 0; i < W * H; i++) foot[i] = out[i] ? 0 : 1;
-  return { pos, idx: new Uint32Array(M.idx), foot };
+  return { pos, idx: new Uint32Array(M.idx), foot, cx: Math.floor(cx), cy: Math.floor(cy) };
+}
+// GPX route as a line mask
+function drawRoute(frame, W, H, pxMM, wMM) {
+  const cell = frame.sideM / W, h = frame.sideM / 2;
+  const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = Math.max(1, wMM / pxMM);
+  for (const seg of GPX) { g.beginPath(); seg.forEach(([la, lo], k) => { const [x, y] = frame.toXY(la, lo); const X = (x + h) / cell, Y = (h - y) / cell; k ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke(); }
+  const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o;
+}
+// title strip text: big title line + small subtitle, centred
+function drawTitle(W, Hs, pxMM, t) {
+  const c = new OffscreenCanvas(W, Hs), g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, Hs); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const k = 1 / pxMM, Hm = Hs * pxMM, Wm = W * pxMM, margin = Math.max(4, Hm * 0.25);
+  const font = (sz, wt) => `${wt} ${Math.max(1, sz * k)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  const fit = (text, sz, wt, maxW) => { g.font = font(sz, wt); const w = g.measureText(text).width * pxMM; return w > maxW ? sz * maxW / w : sz; };
+  const hasSub = !!(t.sub && t.sub.trim());
+  let s1 = fit(t.text, Hm * (hasSub ? 0.5 : 0.62), 700, Wm - 2 * margin), s2 = hasSub ? fit(t.sub, Hm * 0.2, 600, Wm - 2 * margin) : 0;
+  const gap = hasSub ? Hm * 0.1 : 0, block = s1 * 0.72 + gap + s2 * 0.72, top = (Hm - block) / 2;
+  g.font = font(s1, 700); g.fillText(t.text, W / 2, (top + s1 * 0.72) * k);
+  if (hasSub) { g.font = font(s2, 600); g.fillText(t.sub, W / 2, (top + s1 * 0.72 + gap + s2 * 0.72) * k); }
+  const d = g.getImageData(0, 0, W, Hs).data, o = new Uint8Array(W * Hs); for (let i = 0; i < W * Hs; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o;
 }
 function drawPin(frame, W, H, pxMM, pin) {
   const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;

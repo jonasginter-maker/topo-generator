@@ -74,7 +74,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 13</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 14</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -87,7 +87,10 @@ optgroup{font-weight:600}#city:checked~*{}
   </section>
   <section id="s2">
     <h2><b>2</b>Gelände</h2>
-    <label class="row">Druckgröße <output id="o_model"></output><input id="model" type="range" min="60" max="256" step="2" value="220"></label>
+    <label class="row">Drucker <span></span><select id="printer" style="grid-column:1/-1">
+      <option value="256" selected>Bambu P1P / P1S / X1 / A1 (256 × 256 mm)</option><option value="180">Bambu A1 mini (180 × 180 mm)</option></select></label>
+    <label class="row">Gesamtgröße (Höhe inkl. Titel) <output id="o_model"></output><input id="model" type="range" min="60" max="660" step="2" value="220"></label>
+    <p class="note" id="tilenote"></p>
     <label class="row">Stufenanzahl <output id="o_levels"></output><input id="levels" type="range" min="3" max="20" step="1" value="9"></label>
     <div class="seg" id="dist"><button data-v="equal" aria-pressed="true">gleiche Höhenschritte</button><button data-v="area" aria-pressed="false">gleiche Fläche je Stufe</button></div>
     <label class="row">Stufenhöhe <output id="o_step"></output><input id="step" type="range" min="0.4" max="3" step="0.2" value="1.2"></label>
@@ -137,6 +140,22 @@ optgroup{font-weight:600}#city:checked~*{}
       <p class="note" id="pinnote"></p>
     </div>
   </section>
+  <section id="s3c">
+    <h2><b>✎</b>Titel & Route</h2>
+    <div class="chk"><input type="checkbox" id="title_on"><label for="title_on">Titelleiste unter der Karte</label></div>
+    <div id="titlebox" class="sub" style="display:none">
+      <input id="title_t" type="text" placeholder="Titel, z. B. BREMEN" style="width:100%;margin:4px 0">
+      <input id="title_s" type="text" placeholder="Untertitel (leer = Koordinaten)" style="width:100%;margin:4px 0">
+      <label class="row">Leistenhöhe <output id="o_title_h"></output><input id="title_h" type="range" min="10" max="40" step="1" value="18"></label>
+      <label class="row">Schrift erhaben <output id="o_title_dz"></output><input id="title_dz" type="range" min="0.4" max="1.6" step="0.2" value="0.6"></label>
+    </div>
+    <div class="chk"><input type="checkbox" id="route_on"><label for="route_on">GPX-Route (Lauf, Rad, Wanderung)</label></div>
+    <div id="routebox" class="sub" style="display:none">
+      <input id="gpx" type="file" accept=".gpx,application/gpx+xml" style="width:100%;margin:4px 0">
+      <label class="row">Linienbreite <output id="o_route_w"></output><input id="route_w" type="range" min="0.4" max="2.4" step="0.1" value="0.9"></label>
+      <p class="note" id="gpxnote">GPX-Datei wählen – bleibt in deinem Browser.</p>
+    </div>
+  </section>
   <section id="s4">
     <h2><b>4</b>Farben</h2>
     <div class="pals" id="pals"></div>
@@ -161,6 +180,6 @@ optgroup{font-weight:600}#city:checked~*{}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=13"></script>
+<script type="module" src="./js/app.js?v=14"></script>
 </body>
 </html>
