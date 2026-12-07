@@ -7,6 +7,7 @@ const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, terti
 const ROAD_CLASS = { runway: 'main', taxiway: 'main', motorway: 'main', trunk: 'main', primary: 'main', motorway_link: 'main', trunk_link: 'main', primary_link: 'main',
   secondary: 'mid', tertiary: 'mid', secondary_link: 'mid', tertiary_link: 'mid', unclassified: 'minor', residential: 'minor', living_street: 'minor' };
 
+let MODEL = null;   // {pos: Float32Array, idx: Uint32Array, min:[x,y,z], max:[x,y,z]}
 let S = { frame: null, dem: null, feats: null, demGrid: null, demN: 0 };
 const post = (type, data, transfer) => self.postMessage({ type, ...data }, transfer || []);
 const prog = (msg, f) => post('progress', { msg, f });
@@ -14,6 +15,7 @@ const prog = (msg, f) => post('progress', { msg, f });
 self.onmessage = async e => {
   const m = e.data;
   try {
+    if (m.type === 'model') { MODEL = m.model; return; }
     if (m.type === 'load') {
       const frame = makeFrame(m.lat, m.lon, m.sideM);
       prog('Lade Höhendaten …', 0);
@@ -41,10 +43,20 @@ self.onmessage = async e => {
       for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) masks[k].fill(0);
       if (!p.show.road) masks.main.fill(0);
       if (!p.show.rail) masks.rail.fill(0);
-      if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
+      let placed = null;
+      if (p.pin && p.pin.on && p.pin.shape === 'modell') { if (MODEL) placed = placeModel(S.frame, W, H, pxMM, p.pin); if (placed) { masks.pin1 = placed.foot; masks.pin2 = new Uint8Array(W * H); } }
+      else if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
       const F = arrangeFeatures(L.lev, masks, W, H, q);
       prog('3D-Netz …', 0.65);
       const parts = buildParts(F.lev, F.role, W, H, q, F.pin2);
+      if (placed) {
+        let top = -Infinity; for (let i = 0; i < W * H; i++) if (F.role[i] === 6) top = Math.max(top, Math.round((q.baseMM + F.lev[i] * q.stepMM + p.pin.heightMM) * 10));
+        if (top > -Infinity) {
+          const z0 = top / 10 - 0.2, pos = placed.pos;
+          for (let v = 2; v < pos.length; v += 3) pos[v] += z0;
+          parts.model = { mesh: { pos, idx: placed.idx }, color: p.colors.pin2, roles: ['pin2'] };
+        }
+      }
       const out = {}, info = {}, tr = [];
       for (const [k, pt] of Object.entries(parts)) {
         info[k] = checkMesh(pt.mesh);
@@ -82,6 +94,35 @@ function rasterize(f, frame, W, H, pxMM, p) {
 }
 
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)
+// user STL: scale (longest side = sizeMM), rotate, move to the pin; footprint mask for the plinth
+function placeModel(frame, W, H, pxMM, pin) {
+  const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
+  const cx = (x + h) / cell, cy = (h - y) / cell;
+  const M = MODEL, mx = (M.min[0] + M.max[0]) / 2, my = (M.min[1] + M.max[1]) / 2;
+  const s = pin.sizeMM / Math.max(M.max[0] - M.min[0], M.max[1] - M.min[1]);
+  const t = -(pin.rotDeg || 0) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
+  const pos = new Float32Array(M.pos.length);
+  for (let v = 0; v < pos.length; v += 3) {
+    const u = (M.pos[v] - mx) * s, w = (M.pos[v + 1] - my) * s;
+    pos[v] = cx * pxMM + u * co - w * si; pos[v + 1] = (H - cy) * pxMM + u * si + w * co; pos[v + 2] = (M.pos[v + 2] - M.min[2]) * s;
+  }
+  const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 1;
+  const P = v => [pos[3 * v] / pxMM, H - pos[3 * v + 1] / pxMM], I = M.idx;
+  for (let k = 0; k < I.length; k += 3) {
+    const a = P(I[k]), b = P(I[k + 1]), d = P(I[k + 2]);
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fill(); g.stroke();
+  }
+  const dd = g.getImageData(0, 0, W, H).data, foot = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) foot[i] = dd[i * 4] > 127 ? 1 : 0;
+  // fill holes (stadium bowl etc.) so the plinth is one solid pad
+  const out = new Uint8Array(W * H), st = [];
+  for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let r = 0; r < H; r++) st.push(r * W, r * W + W - 1);
+  while (st.length) { const i = st.pop(); if (out[i] || foot[i]) continue; out[i] = 1; const r = (i / W) | 0, cc = i % W;
+    if (cc > 0) st.push(i - 1); if (cc < W - 1) st.push(i + 1); if (r > 0) st.push(i - W); if (r < H - 1) st.push(i + W); }
+  for (let i = 0; i < W * H; i++) foot[i] = out[i] ? 0 : 1;
+  return { pos, idx: new Uint32Array(M.idx), foot };
+}
 function drawPin(frame, W, H, pxMM, pin) {
   const [x, y] = frame.toXY(pin.lat, pin.lon), cell = frame.sideM / W, h = frame.sideM / 2;
   const cx = (x + h) / cell, cy = (h - y) / cell, k = 1 / pxMM, S = pin.sizeMM;

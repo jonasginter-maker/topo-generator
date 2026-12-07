@@ -106,7 +106,7 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => fmt(v, 1) + ' km', model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const bldGate = () => { $('bld').disabled = +$('side').value > 16; if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); bldGate();
@@ -124,7 +124,7 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
-    pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
+    pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
     dz: $('city').checked ? { settl: Math.max(0, Math.min(+$('bldh').value, cityMax())), water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {},
     waterFlat: $('city').checked ? 99 : 1,
     show: { forest: $('sh_forest').checked, settl: $('sh_settl').checked, water: $('sh_water').checked, road: $('sh_road').checked, rail: $('sh_rail').checked },
@@ -147,7 +147,7 @@ function colorsParam() {
   if ($('sh_water').checked) c.water = pal.water;
   if ($('sh_road').checked) { c.road = pal.road; c.main = $('mainsep').checked ? pal.main : pal.road; }
   if ($('sh_rail').checked) c.rail = pal.rail || pal.main || pal.road;
-  if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
+  if (pinOn()) { c.pin = pal.pin; if (['schluessel', 'flagge', 'modell'].includes($('pin_shape').value)) c.pin2 = pal.pin2; }
   return c;
 }
 // partition of roles into colour groups; same partition => recolour only
@@ -166,10 +166,34 @@ $('pin_center').onclick = () => setPin(st.lat, st.lon);
 $('pin_click').onclick = () => { pinClick = !pinClick; $('pin_click').setAttribute('aria-pressed', pinClick); if (pinClick) setTab('map'); };
 $('pin_shape').addEventListener('change', () => {
   const v = $('pin_shape').value;
+  $('modelbox').style.display = v === 'modell' ? 'block' : 'none'; $('pin_h_l').textContent = v === 'modell' ? 'Sockel über der Stufe' : 'Höhe über der Stufe';
+  if (v === 'modell') { pal.pin = 'Mistletoe Green'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 24) { $('pin_size').value = 30; $('pin_size').dispatchEvent(new Event('input')); } if (+$('pin_h').value > 1.2) { $('pin_h').value = 0.8; $('pin_h').dispatchEvent(new Event('input')); } }
   if (v === 'schluessel' || v === 'flagge') { pal.pin = 'Scarlet Red'; pal.pin2 = 'Ivory White'; if (+$('pin_size').value < 16) { $('pin_size').value = 18; $('pin_size').dispatchEvent(new Event('input')); } }
   drawPals(); rebuild();
 });
-['pin_size', 'pin_h'].forEach(id => $(id).addEventListener('change', rebuild));
+['pin_size', 'pin_h', 'pin_rot'].forEach(id => $(id).addEventListener('change', rebuild));
+let modelName = '';
+function parseSTL(buf) {
+  const dv = new DataView(buf), n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0, tris = [];
+  if (84 + 50 * n === buf.byteLength) { for (let t = 0; t < n; t++) { const o = 84 + 50 * t + 12; for (let k = 0; k < 9; k++) tris.push(dv.getFloat32(o + 4 * k, true)); } }
+  else { const txt = new TextDecoder().decode(buf), re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g; let m; while ((m = re.exec(txt))) tris.push(+m[1], +m[2], +m[3]); }
+  if (!tris.length || tris.length % 9) throw new Error('STL nicht lesbar');
+  const map = new Map(), pos = [], idx = [], min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < tris.length; i += 3) {
+    const k = tris[i].toFixed(4) + ',' + tris[i + 1].toFixed(4) + ',' + tris[i + 2].toFixed(4); let v = map.get(k);
+    if (v === undefined) { v = pos.length / 3; map.set(k, v); pos.push(tris[i], tris[i + 1], tris[i + 2]); for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], tris[i + a]); max[a] = Math.max(max[a], tris[i + a]); } }
+    idx.push(v);
+  }
+  return { pos: new Float32Array(pos), idx: new Uint32Array(idx), min, max };
+}
+$('pin_stl').addEventListener('change', async () => {
+  const f = $('pin_stl').files[0]; if (!f) return;
+  try { const M = parseSTL(await f.arrayBuffer()); worker.postMessage({ type: 'model', model: M }); modelName = f.name;
+    const d = M.max.map((v, i) => v - M.min[i]);
+    $('pinnote').textContent = `Modell „${f.name}“: ${M.idx.length / 3} Dreiecke, Original ${d.map(v => fmt(v)).join(' × ')} mm. Höhe wird mitskaliert.`;
+    rebuild();
+  } catch (e) { $('pinnote').textContent = 'Fehler: ' + e.message; }
+});
 $('pform').onsubmit = async e => {
   e.preventDefault(); const q = $('pq').value.trim(); if (!q) return; $('pres').innerHTML = '<li class="note">Suche …</li>';
   try { const r = await geocode(q); $('pres').innerHTML = r.length ? '' : '<li class="note">Nichts gefunden</li>';
@@ -237,8 +261,8 @@ function drawPals() {
 function slotOrder(c) { return [...new Set(ROLES.map(([k]) => c[k]).filter(Boolean))]; }
 function drawPinRoles() {
   const box = $('pinroles'); box.innerHTML = '';
-  const two = ['schluessel', 'flagge'].includes($('pin_shape').value);
-  for (const [k, l] of [['pin', two ? ($('pin_shape').value === 'flagge' ? 'Pin Rot' : 'Pin Scheibe') : 'Pin'], ['pin2', $('pin_shape').value === 'flagge' ? 'Pin Weiß' : 'Pin Schlüssel']]) {
+  const two = ['schluessel', 'flagge', 'modell'].includes($('pin_shape').value), mod = $('pin_shape').value === 'modell';
+  for (const [k, l] of [['pin', mod ? 'Sockel' : two ? ($('pin_shape').value === 'flagge' ? 'Pin Rot' : 'Pin Scheibe') : 'Pin'], ['pin2', mod ? 'Modell' : $('pin_shape').value === 'flagge' ? 'Pin Weiß' : 'Pin Schlüssel']]) {
     if (k === 'pin2' && !two) continue;
     const i = document.createElement('i'); i.style.background = FIL[pal[k]];
     box.append(i, selFil(pal[k], l, v => { pal[k] = v; drawPals(); paletteChanged(); }));
