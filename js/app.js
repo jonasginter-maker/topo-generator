@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=21';
-import { geocode } from './data.js?v=21';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=21';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=22';
+import { geocode } from './data.js?v=22';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=22';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=21', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=22', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -181,7 +181,8 @@ function colorsParam() {
   if ($('sh_road').checked && bridgeDz() > 0) {
     // bridges must stand out: if roads are drawn in the terrain colour (e.g. "Schwarzplan pur"), use the building colour
     const rc = $('mainsep').checked ? pal.main : pal.road;
-    c.bridge = rc === pal.body ? (pal.settl !== pal.body ? pal.settl : pal.main) : rc;
+    // roads in terrain colour: bridges take the green/accent slot so they differ from terrain AND buildings
+    c.bridge = rc !== pal.body ? rc : [pal.forest, pal.settl, pal.water].find(x => x && x !== pal.body) || rc;
   }
   if ($('route_on').checked && st.gpx) c.route = pal.route || 'Scarlet Red';
   if ($('title_on').checked) c.text = pal.text || pal.settl;
@@ -481,7 +482,7 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
 // ---------------------------------------------------------------- product presets (sweet spot for a 0.4 mm nozzle, one 220 mm plate, 4 colours)
 const PRESET_BASE = { ontop: true, fmt: '1', side: 8, src: 'vt', bld: true, printer: '256', model: 220, levels: 4, step: 0.8, base: 1.6, smooth: 150, island: 4, detail: 0.2,
   city: true, bldh: 0.6, wdepth: 0.4, inlay: 0.2, sh_forest: true, sh_settl: true, sh_water: true, streams: true, snap: true, sh_road: true, sh_rail: true,
-  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, bridge: 0.6, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6 };
+  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, bridge: 0.8, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6 };
 function applyPreset(extra, palette, view, pin) {
   const d = { v: { ...PRESET_BASE, ...extra }, dist: 'equal', pal: { ...pal, ...PALS.find(p => p[0] === palette)[2] }, palName: palette, view, pin };
   applyDefaults(d); palGroup = PALS.find(p => p[0] === palette)[1]; $('q').value = 'Bremen';
