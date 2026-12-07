@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=7';
-import { geocode } from './data.js?v=7';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=7';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=8';
+import { geocode } from './data.js?v=8';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=8';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -48,7 +48,7 @@ let pal = { ...PALS[0][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=7', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=8', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -231,9 +231,10 @@ function drawPals() {
   drawPinRoles();
   const cs = new Set(Object.values(colorsParam())), n = cs.size;
   const wood = [...cs].some(c => seriesOf(c) === 'PLA Wood');
-  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Gleiche Farbe = gleicher Slot.` + (wood ? ' PLA Wood: vorher trocknen, Kleber auf der Platte empfohlen.' : '');
+  $('amsnote').textContent = `${n} Farben → ${n <= 4 ? 'passt auf 1 AMS' : n <= 8 ? 'braucht 2 AMS' : 'zu viele für AMS'}. Spulen so einlegen: ${slotOrder(colorsParam()).map((f, i) => `${i + 1} ${f}`).join(' · ')}.` + (wood ? ' PLA Wood: vorher trocknen, Kleber auf der Platte empfohlen.' : '');
   $('amsnote').className = 'note ' + (n <= 4 ? 'ok' : 'bad');
 }
+function slotOrder(c) { return [...new Set(ROLES.map(([k]) => c[k]).filter(Boolean))]; }
 function drawPinRoles() {
   const box = $('pinroles'); box.innerHTML = '';
   const two = ['schluessel', 'flagge'].includes($('pin_shape').value);
@@ -293,17 +294,17 @@ function stats() {
 // ---------------------------------------------------------------- export
 function groups() {
   const m = st.built, c = m.colors;
-  const cols = [c.body, ...new Set(Object.values(m.parts).map(p => p.color).filter(x => x !== c.body))];
+  const used = new Set(Object.values(m.parts).map(p => p.color)), cols = slotOrder(c).filter(x => used.has(x));
   const ps = Object.values(m.parts).sort((a, b) => cols.indexOf(a.color) - cols.indexOf(b.color));
   return ps.map((pt, i) => {
     const slot = cols.indexOf(pt.color) + 1, roles = pt.roles.map(r => ROLES.find(x => x[0] === r)[1]);
-    return { name: `Slot ${slot} ${pt.color} (${roles.join(', ')})`, file: `slot${slot}_${pt.color.replace(/[^A-Za-z0-9]+/g, '_')}_${i + 1}`, hex: FIL[pt.color], mesh: pt };
+    return { slot, name: `Slot ${slot} ${pt.color} (${roles.join(', ')})`, file: `slot${slot}_${pt.color.replace(/[^A-Za-z0-9]+/g, '_')}_${i + 1}`, hex: FIL[pt.color], mesh: pt };
   });
 }
 const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';
 function readme(gs) {
   const p = params();
-  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${p.modelMM} mm · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio: alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${p.modelMM} mm · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
 }
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 async function busyDo(label, fn) { showProg(label, null); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (e) { status('Export-Fehler: ' + e.message); } hideProg(); }

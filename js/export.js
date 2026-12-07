@@ -29,12 +29,10 @@ export function threeMF(groups) {
   const chunks = [];
   const w = s => chunks.push(enc.encode(s));
   w('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="de-DE" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n');
-  w('<metadata name="Title">Topo-Generator Stufenkarte</metadata>\n<metadata name="Application">Topo-Generator</metadata>\n<resources>\n<basematerials id="1">\n');
-  groups.forEach(g => w(`<base name="${esc(g.name)}" displaycolor="${g.hex.toUpperCase()}FF"/>\n`));
-  w('</basematerials>\n');
+  w('<metadata name="Title">Topo-Generator Stufenkarte</metadata>\n<metadata name="Application">Topo-Generator</metadata>\n<resources>\n');
   groups.forEach((g, gi) => {
     const id = gi + 2, P = g.mesh.pos, I = g.mesh.idx;
-    w(`<object id="${id}" type="model" name="${esc(g.name)}" pid="1" pindex="${gi}"><mesh><vertices>\n`);
+    w(`<object id="${id}" type="model" name="${esc(g.name)}"><mesh><vertices>\n`);
     let s = '';
     for (let v = 0; v < P.length; v += 3) { s += `<vertex x="${f(P[v])}" y="${f(P[v + 1])}" z="${f(P[v + 2])}"/>\n`; if (s.length > 1 << 20) { w(s); s = ''; } }
     w(s); s = ''; w('</vertices><triangles>\n');
@@ -49,7 +47,12 @@ export function threeMF(groups) {
   return zip([
     ['[Content_Types].xml', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')],
     ['_rels/.rels', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')],
-    ['3D/3dmodel.model', model]]);
+    ['3D/3dmodel.model', model],
+    // Bambu Studio / Orca: one object, one part per colour, part -> filament slot (AMS)
+    ['Metadata/model_settings.config', enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' +
+      `  <object id="${top}">\n    <metadata key="name" value="Stufenkarte"/>\n    <metadata key="extruder" value="1"/>\n` +
+      groups.map((g, gi) => `    <part id="${gi + 2}" subtype="normal_part">\n      <metadata key="name" value="${esc(g.name)}"/>\n      <metadata key="extruder" value="${g.slot}"/>\n    </part>\n`).join('') +
+      '  </object>\n</config>\n')]]);
 }
 const f = v => (Math.round(v * 1000) / 1000).toString();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));

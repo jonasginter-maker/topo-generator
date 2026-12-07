@@ -1,6 +1,6 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=7';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh } from './core.js?v=7';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, classify } from './data.js?v=8';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh } from './core.js?v=8';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
