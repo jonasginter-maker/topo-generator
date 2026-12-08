@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=27';
-import { geocode } from './data.js?v=27';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=27';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=28';
+import { geocode } from './data.js?v=28';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=28';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=27', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=28', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
