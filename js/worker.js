@@ -52,7 +52,7 @@ self.onmessage = async e => {
       post('loaded', { relief: S.relief, src, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
-      const p = m.p;
+      const p = m.p, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
       // map aspect from the loaded frame; longest printed side (incl. title strip) = modelMM
       const a = S.frame.wM / S.frame.hM, stripMM = p.title ? p.title.hMM : 0;
       let mapW = p.modelMM, mapH = mapW / a;
@@ -65,17 +65,26 @@ self.onmessage = async e => {
       const pxMM = mapW / W, cellM = S.frame.wM / W, mapMM = mapW;
       const q = { ...p, pxMM, cellM };
       prog('Stufen …', 0.2);
-      const L = computeLevels(S.demGrid, W, H, q);
+      lap('dem');
+      const lk = JSON.stringify([key, p.levels, p.distribution, p.smoothM, p.minIslandMM2, pxMM, cellM]);
+      if (S.levKey !== lk) { S.lev = computeLevels(S.demGrid, W, H, q); S.levKey = lk; }
+      const L = S.lev; lap('levels');
       prog('Kartenteile …', 0.35);
-      const masks = rasterize(S.feats, S.frame, W, H, pxMM, p);
-      for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) masks[k].fill(0);
-      if (!p.show.road) masks.main.fill(0);
-      if (!p.show.rail) masks.rail.fill(0);
+      const mk = JSON.stringify([key, S.feats.roads.length, p.roadClasses, p.roadScale, p.streams, p.useBuildings, p.bridgeMM, p.show]);
+      if (S.maskKey !== mk) {
+        const r = rasterize(S.feats, S.frame, W, H, pxMM, p);
+        for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) r[k].fill(0);
+        if (!p.show.road) r.main.fill(0);
+        if (!p.show.rail) r.rail.fill(0);
+        S.masks = r; S.maskKey = mk;
+      }
+      const masks = { ...S.masks }; lap('raster');   // arrangeFeatures never writes into these arrays
       if (p.route && GPX) masks.route = drawRoute(S.frame, W, H, pxMM, p.route.wMM);
       let placed = null;
       if (p.pin && p.pin.on && (p.pin.shape === 'modell' || p.pin.shape === 'stadion')) { const src = p.pin.shape === 'stadion' ? (STADIUM && STADIUM.size === p.pin.sizeMM ? STADIUM : (STADIUM = { ...makeWeserstadion(p.pin.sizeMM), size: p.pin.sizeMM })) : MODEL; if (src) placed = placeModel(S.frame, W, H, pxMM, p.pin, src); if (placed) { masks.pin1 = placed.foot; masks.pin2 = new Uint8Array(W * H); } }
       else if (p.pin && p.pin.on) Object.assign(masks, drawPin(S.frame, W, H, pxMM, p.pin));
-      const F = arrangeFeatures(L.lev, masks, W, H, q);
+      prog('Gebäude, Straßen & Druckprüfung …', 0.45);
+      lap('pin'); const F = arrangeFeatures(L.lev, masks, W, H, q); lap('arrange');
       // title strip below the map (south), on the lowest level, raised text
       const Hs = stripMM ? Math.round(stripMM / pxMM) : 0, HT = H + Hs;
       let lev = F.lev, role = F.role, pin2 = F.pin2, under = F.under;
@@ -104,7 +113,8 @@ self.onmessage = async e => {
         for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; su[k] = under[g]; if (sp) sp[k] = pin2[g]; }
         let parts = buildParts(sl, sr, w, h, q, sp, su);
         // safety net for free bridge decks: where a deck still produces non-manifold edges, make the bridge solid there and rebuild
-        for (let fix = 0; fix < 4; fix++) {
+        let decks = false; for (let k = 0; k < su.length; k++) if (su[k]) { decks = true; break; }
+        for (let fix = 0; decks && fix < 4; fix++) {
           let hit = false;
           for (const pt of Object.values(parts)) {
             const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
@@ -141,6 +151,7 @@ self.onmessage = async e => {
         }
         tiles.push({ parts: out, info, ix: tx, iy: ty, x0: c0 * pxMM, y0: (HT - r0 - h) * pxMM, w: w * pxMM, h: h * pxMM });
       }
+      lap('mesh'); console.info('[topo] timing ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
       const lev8 = new Uint8Array(lev), cls = role;
       tr.push(lev8.buffer, cls.buffer);
       let nlev = 0; for (const v of F.lev) nlev = Math.max(nlev, v + 1);
@@ -210,21 +221,31 @@ function placeModel(frame, W, H, pxMM, pin, M) {
     const u = (M.pos[v] - mx) * s, w = (M.pos[v + 1] - my) * s;
     pos[v] = cx * pxMM + u * co - w * si; pos[v + 1] = (H - cy) * pxMM + u * si + w * co; pos[v + 2] = (M.pos[v + 2] - M.min[2]) * s;
   }
-  const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 1;
-  const P = v => [pos[3 * v] / pxMM, H - pos[3 * v + 1] / pxMM], I = M.idx;
+  // footprint: every cell a triangle touches (edge test with half a cell of slack, like a 1 px outline)
+  const foot = new Uint8Array(W * H), I = M.idx, X = v => pos[3 * v] / pxMM, Y = v => H - pos[3 * v + 1] / pxMM;
   for (let k = 0; k < I.length; k += 3) {
-    const a = P(I[k]), b = P(I[k + 1]), d = P(I[k + 2]);
-    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fill(); g.stroke();
+    const ax = X(I[k]), ay = Y(I[k]), bx = X(I[k + 1]), by = Y(I[k + 1]), dx = X(I[k + 2]), dy = Y(I[k + 2]);
+    const c0 = Math.max(0, Math.floor(Math.min(ax, bx, dx) - 0.5)), c1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, dx) + 0.5));
+    const r0 = Math.max(0, Math.floor(Math.min(ay, by, dy) - 0.5)), r1 = Math.min(H - 1, Math.floor(Math.max(ay, by, dy) + 0.5));
+    if (c1 - c0 < 2 && r1 - r0 < 2) { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) foot[r * W + c] = 1; continue; }
+    const area = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax), sg = area < 0 ? -1 : 1;
+    const l0 = Math.hypot(bx - ax, by - ay) || 1, l1 = Math.hypot(dx - bx, dy - by) || 1, l2 = Math.hypot(ax - dx, ay - dy) || 1;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const px = c + 0.5, py = r + 0.5;
+      if (sg * ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / l0 >= -0.75 && sg * ((dx - bx) * (py - by) - (dy - by) * (px - bx)) / l1 >= -0.75 && sg * ((ax - dx) * (py - dy) - (ay - dy) * (px - dx)) / l2 >= -0.75) foot[r * W + c] = 1;
+    }
   }
-  const dd = g.getImageData(0, 0, W, H).data, foot = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) foot[i] = dd[i * 4] > 127 ? 1 : 0;
-  // fill holes (stadium bowl etc.) so the plinth is one solid pad
-  const out = new Uint8Array(W * H), st = [];
-  for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let r = 0; r < H; r++) st.push(r * W, r * W + W - 1);
-  while (st.length) { const i = st.pop(); if (out[i] || foot[i]) continue; out[i] = 1; const r = (i / W) | 0, cc = i % W;
-    if (cc > 0) st.push(i - 1); if (cc < W - 1) st.push(i + 1); if (r > 0) st.push(i - W); if (r < H - 1) st.push(i + W); }
-  for (let i = 0; i < W * H; i++) foot[i] = out[i] ? 0 : 1;
+  // fill holes (stadium bowl etc.) so the plinth is one solid pad: flood the outside inside the model's bounding box
+  let bc0 = W, bc1 = -1, br0 = H, br1 = -1;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (foot[r * W + c]) { if (c < bc0) bc0 = c; if (c > bc1) bc1 = c; if (r < br0) br0 = r; if (r > br1) br1 = r; }
+  if (bc1 >= 0) {
+    bc0 = Math.max(0, bc0 - 1); br0 = Math.max(0, br0 - 1); bc1 = Math.min(W - 1, bc1 + 1); br1 = Math.min(H - 1, br1 + 1);
+    const bw = bc1 - bc0 + 1, bh = br1 - br0 + 1, out = new Uint8Array(bw * bh), st = new Int32Array(bw * bh); let n = 0;
+    const seed = (c, r) => { const j = r * bw + c; if (!out[j] && !foot[(r + br0) * W + c + bc0]) { out[j] = 1; st[n++] = j; } };
+    for (let c = 0; c < bw; c++) { seed(c, 0); seed(c, bh - 1); } for (let r = 0; r < bh; r++) { seed(0, r); seed(bw - 1, r); }
+    while (n) { const j = st[--n], r = (j / bw) | 0, c = j - r * bw; if (c > 0) seed(c - 1, r); if (c < bw - 1) seed(c + 1, r); if (r > 0) seed(c, r - 1); if (r < bh - 1) seed(c, r + 1); }
+    for (let r = 0; r < bh; r++) for (let c = 0; c < bw; c++) if (!out[r * bw + c]) foot[(r + br0) * W + c + bc0] = 1;
+  }
   return { pos, idx: new Uint32Array(M.idx), foot, cx: Math.floor(cx), cy: Math.floor(cy) };
 }
 // GPX route as a line mask

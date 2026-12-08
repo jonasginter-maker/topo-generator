@@ -71,17 +71,19 @@ export function dilate(m, W, H, it = 1, limit = null, same = null) {
 // connected components (4-neighbourhood), keep those >= minCells; same[] restricts connectivity
 export function cleanSmall(m, W, H, minCells, same = null) {
   if (minCells <= 1) return m;
-  const lab = new Int32Array(W * H).fill(-1), out = Uint8Array.from(m), stack = new Int32Array(W * H);
+  const lab = new Uint8Array(W * H), out = Uint8Array.from(m), stack = new Int32Array(W * H);
   for (let s = 0; s < W * H; s++) {
-    if (!m[s] || lab[s] >= 0) continue;
-    let top = 0, n = 0; stack[top++] = s; lab[s] = s; const members = [];
-    while (top) {
-      const i = stack[--top]; members.push(i); n++;
-      const r = (i / W) | 0, c = i - r * W;
-      const nb = [c > 0 ? i - 1 : -1, c < W - 1 ? i + 1 : -1, r > 0 ? i - W : -1, r < H - 1 ? i + W : -1];
-      for (const j of nb) if (j >= 0 && m[j] && lab[j] < 0 && (!same || same[j] === same[i])) { lab[j] = s; stack[top++] = j; }
+    if (!m[s] || lab[s]) continue;
+    // flood fill; the visited cells stay in stack[0..n) and double as the member list
+    let head = 0, n = 0; stack[n++] = s; lab[s] = 1;
+    while (head < n) {
+      const i = stack[head++], r = (i / W) | 0, c = i - r * W;
+      if (c > 0) { const j = i - 1; if (m[j] && !lab[j] && (!same || same[j] === same[i])) { lab[j] = 1; stack[n++] = j; } }
+      if (c < W - 1) { const j = i + 1; if (m[j] && !lab[j] && (!same || same[j] === same[i])) { lab[j] = 1; stack[n++] = j; } }
+      if (r > 0) { const j = i - W; if (m[j] && !lab[j] && (!same || same[j] === same[i])) { lab[j] = 1; stack[n++] = j; } }
+      if (r < H - 1) { const j = i + W; if (m[j] && !lab[j] && (!same || same[j] === same[i])) { lab[j] = 1; stack[n++] = j; } }
     }
-    if (n < minCells) for (const i of members) out[i] = 0;
+    if (n < minCells) for (let k = 0; k < n; k++) out[stack[k]] = 0;
   }
   return out;
 }
@@ -102,31 +104,44 @@ export function minFilter(a, W, H, rad) {
 
 // raise cells so no 2x2 block is a height checkerboard (prevents non-manifold edges)
 export function fixChecker(code, W, H) {
+  // a pass only revisits block rows whose cells changed in the previous pass (same result as full passes)
   const c = Int32Array.from(code);
+  let prev = new Uint8Array(H + 1).fill(1), cur = new Uint8Array(H + 1);
   for (let it = 0; it < 200; it++) {
     let changed = 0;
-    for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
-      const i = r * W + q, A = c[i], B = c[i + 1], C = c[i + W], D = c[i + W + 1];
-      if (Math.min(A, D) > Math.max(B, C)) { c[i + 1] = Math.max(B, Math.min(A, D)); changed++; }
-      else if (Math.min(B, C) > Math.max(A, D)) { c[i] = Math.max(A, Math.min(B, C)); changed++; }
+    for (let r = 0; r < H - 1; r++) {
+      if (!prev[r] && !prev[r + 1]) continue;
+      for (let q = 0; q < W - 1; q++) {
+        const i = r * W + q, A = c[i], B = c[i + 1], C = c[i + W], D = c[i + W + 1];
+        if (Math.min(A, D) > Math.max(B, C)) { c[i + 1] = Math.max(B, Math.min(A, D)); changed++; cur[r] = 1; }
+        else if (Math.min(B, C) > Math.max(A, D)) { c[i] = Math.max(A, Math.min(B, C)); changed++; cur[r] = 1; }
+      }
     }
     if (!changed) return c;
+    const t = prev; prev = cur; cur = t; cur.fill(0);
   }
   return c;
 }
 // remove feature cells that touch another same-level feature cell only diagonally
 export function dropDiagonals(f, lev, W, H, maxDiff = 0) {
   // two feature cells "touch" if their levels differ by <= maxDiff (their z-intervals overlap)
-  const g = Uint8Array.from(f), T = (x, y) => Math.abs(x - y) <= maxDiff;
+  // a pass only revisits block rows whose cells changed since they were last looked at (same result as full passes)
+  const g = Uint8Array.from(f), T = (x, y) => (x > y ? x - y : y - x) <= maxDiff;
+  let prev = new Uint8Array(H + 1).fill(1), cur = new Uint8Array(H + 1);
   for (let it = 0; it < 50; it++) {
     let ch = 0;
-    for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
-      const i = r * W + q, a = g[i], b = g[i + 1], c = g[i + W], d = g[i + W + 1];
-      const la = lev[i], lb = lev[i + 1], lc = lev[i + W], ld = lev[i + W + 1];
-      if (a && d && T(la, ld) && !(b && (T(lb, la) || T(lb, ld))) && !(c && (T(lc, la) || T(lc, ld)))) { g[i + W + 1] = 0; ch++; }
-      else if (b && c && T(lb, lc) && !(a && (T(la, lb) || T(la, lc))) && !(d && (T(ld, lb) || T(ld, lc)))) { g[i + W] = 0; ch++; }
+    for (let r = 0; r < H - 1; r++) {
+      if (!prev[r] && !prev[r + 1] && !cur[r]) continue;
+      for (let q = 0; q < W - 1; q++) {
+        const i = r * W + q, a = g[i], b = g[i + 1], c = g[i + W], d = g[i + W + 1];
+        if (a + b + c + d < 2) continue;
+        const la = lev[i], lb = lev[i + 1], lc = lev[i + W], ld = lev[i + W + 1];
+        if (a && d && T(la, ld) && !(b && (T(lb, la) || T(lb, ld))) && !(c && (T(lc, la) || T(lc, ld)))) { g[i + W + 1] = 0; ch++; cur[r + 1] = 1; }
+        else if (b && c && T(lb, lc) && !(a && (T(la, lb) || T(la, lc))) && !(d && (T(ld, lb) || T(ld, lc)))) { g[i + W] = 0; ch++; cur[r + 1] = 1; }
+      }
     }
     if (!ch) break;
+    const t = prev; prev = cur; cur = t; cur.fill(0);
   }
   return g;
 }
@@ -342,17 +357,18 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
     return !r ? zt : own[r] ? (dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl) : zt + dz[r];
   };
   // part groups: same colour AND same height offset
-  const gkey = r => r === 6 ? 'pin' : own[r] ? p.colors[RN[r]] + '|' + dz[r] : null;
+  const GK = RN.map((_, r) => r === 6 ? 'pin' : own[r] ? p.colors[RN[r]] + '|' + dz[r] : null), gkey = r => GK[r];   // part group per role, built once
+  const GKEYS = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(gkey).filter(Boolean))], GI = GK.map(k => k ? GKEYS.indexOf(k) : -1);
   for (let it = 0; it < 30; it++) {
     let changed = 0;
     // diagonal-only contacts inside each part group (same level)
-    const keys = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(gkey).filter(Boolean))];
-    for (const k of keys) {
-      const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && gkey(role[i]) === k) || (under[i] > 1 && gkey(under[i] - 1) === k)) m[i] = 1;
+    for (let g = 0; g < GKEYS.length; g++) {
+      const k = GKEYS[g];
+      const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && GI[role[i]] === g) || (under[i] > 1 && GI[under[i] - 1] === g)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
       const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
       const d = dropDiagonals(m, lev, W, H, md);
-      for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && gkey(role[i]) !== k) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
+      for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && GI[role[i]] !== g) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
       // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
       if (p.bridgeSpan && (k === gkey(10) || k === gkey(11))) {
         const m2 = new Uint8Array(N); let any = 0; for (let i = 0; i < N; i++) if (m[i] && d[i] && !(under[i] && isBr(role[i]))) m2[i] = 1; else if (under[i] && isBr(role[i])) any = 1;
@@ -389,15 +405,29 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
 // Faces of equal height are merged along rows; vertices only where needed (no T-junctions).
 export function columnMesh(B, T, W, H, pxMM, zUnitMM, flatBottom = false) {
   const valid = i => T[i] > B[i];
-  const vmap = new Map(); const pos = []; const idx = [];
   const ZK = 8192;
+  // vertices: open-addressing hash on (corner, z) -> vertex number; positions / indices in growable typed buffers
+  let cap = 1 << 16, hk = new Float64Array(cap).fill(-1), hv = new Uint32Array(cap), nv = 0;
+  let pos = new Float32Array(3 << 15), idx = new Uint32Array(3 << 16), ni = 0;
+  const slot = (keys, k, mask) => { let h = Math.imul(k % 4294967296 | 0, 0x9E3779B1) ^ Math.imul(k / 4294967296 | 0, 0x85EBCA6B); h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 13; let i = h & mask; while (keys[i] !== -1 && keys[i] !== k) i = (i + 1) & mask; return i; };
   const V = (c, r, z) => {
     const k = (r * (W + 1) + c) * ZK + z;
-    let v = vmap.get(k);
-    if (v === undefined) { v = pos.length / 3; vmap.set(k, v); pos.push(c * pxMM, (H - r) * pxMM, z * zUnitMM); }
-    return v;
+    let i = slot(hk, k, cap - 1);
+    if (hk[i] === k) return hv[i];
+    if (nv * 5 > cap * 3) {                                  // grow at 60 % load
+      const oc = cap, ok = hk, ov = hv; cap <<= 1; hk = new Float64Array(cap).fill(-1); hv = new Uint32Array(cap);
+      for (let j = 0; j < oc; j++) if (ok[j] !== -1) { const q = slot(hk, ok[j], cap - 1); hk[q] = ok[j]; hv[q] = ov[j]; }
+      i = slot(hk, k, cap - 1);
+    }
+    if (nv * 3 + 3 > pos.length) { const g = new Float32Array(pos.length * 2); g.set(pos); pos = g; }
+    hk[i] = k; hv[i] = nv; pos[nv * 3] = c * pxMM; pos[nv * 3 + 1] = (H - r) * pxMM; pos[nv * 3 + 2] = z * zUnitMM;
+    return nv++;
   };
-  const tri = (a, b, c) => { if (a !== b && b !== c && a !== c) idx.push(a, b, c); };
+  const tri = (a, b, c) => {
+    if (a === b || b === c || a === c) return;
+    if (ni + 3 > idx.length) { const g = new Uint32Array(idx.length * 2); g.set(idx); idx = g; }
+    idx[ni++] = a; idx[ni++] = b; idx[ni++] = c;
+  };
   const key = i => valid(i) ? B[i] * ZK + T[i] : -1;
   // run boundaries per row
   const bnd = new Array(H);
@@ -409,14 +439,16 @@ export function columnMesh(B, T, W, H, pxMM, zUnitMM, flatBottom = false) {
   const merge = (a, b) => { const o = []; let i = 0, j = 0; while (i < a.length || j < b.length) { const v = j >= b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++]; if (o[o.length - 1] !== v) o.push(v); } return o; };
   const line = new Array(H + 1);
   for (let l = 0; l <= H; l++) line[l] = l === 0 ? bnd[0] : l === H ? bnd[H - 1] : merge(bnd[l - 1], bnd[l]);
-  const sub = (arr, x0, x1) => { const o = []; for (const x of arr) if (x >= x0 && x <= x1) o.push(x); return o; };
-  // horizontal faces
+  // horizontal faces (runs go left to right, so the positions in both lines only move forward)
   for (let r = 0; r < H; r++) {
-    const b = bnd[r];
+    const b = bnd[r], la = line[r], lb = line[r + 1]; let ia = 0, ib = 0;
     for (let s = 0; s < b.length - 1; s++) {
       const x0 = b[s], x1 = b[s + 1], i = r * W + x0;
+      while (la[ia] < x0) ia++; while (lb[ib] < x0) ib++;
       if (!valid(i)) continue;
-      const A = sub(line[r], x0, x1), Bc = sub(line[r + 1], x0, x1);
+      let ja = ia; while (ja < la.length && la[ja] <= x1) ja++;
+      let jb = ib; while (jb < lb.length && lb[jb] <= x1) jb++;
+      const A = la.slice(ia, ja), Bc = lb.slice(ib, jb);
       const faces = flatBottom ? [[T[i], true]] : [[T[i], true], [B[i], false]];
       for (const [z, up] of faces) {
         let p = 0, q = 0;
@@ -432,51 +464,58 @@ export function columnMesh(B, T, W, H, pxMM, zUnitMM, flatBottom = false) {
       }
     }
   }
-  // corner z-sets
-  const zset = (ci, cj) => {
-    const s = [];
-    for (const [rr, cc] of [[ci - 1, cj - 1], [ci - 1, cj], [ci, cj - 1], [ci, cj]]) {
+  // corner z-sets (B and T of the up to 4 cells around a grid corner), written into reusable buffers
+  const zN = new Int32Array(8), zS = new Int32Array(8), zA = new Int32Array(10), zQ = new Int32Array(10);
+  const zset = (ci, cj, out) => {
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      const rr = ci - 1 + (k >> 1), cc = cj - 1 + (k & 1);
       if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue;
-      const i = rr * W + cc; if (valid(i)) { s.push(B[i], T[i]); }
+      const i = rr * W + cc; if (valid(i)) { out[n++] = B[i]; out[n++] = T[i]; }
     }
-    return s;
+    return n;
   };
-  const diff = (a, b) => {
-    if (!a) return []; if (!b) return [a];
-    const o = [];
-    if (a[0] < b[0]) o.push([a[0], Math.min(a[1], b[0])]);
-    if (a[1] > b[1]) o.push([Math.max(a[0], b[1]), a[1]]);
-    return o.filter(x => x[1] > x[0]);
+  // sorted unique z values of sp within [lo, hi], always including lo and hi
+  const levels = (sp, ns, lo, hi, out) => {
+    let n = 0; out[n++] = lo;
+    for (let k = 0; k < ns; k++) { const z = sp[k]; if (z > lo && z < hi) { let j = n; while (j > 1 && out[j - 1] > z) { out[j] = out[j - 1]; j--; } if (out[j - 1] !== z) { out[j] = z; n++; } else { for (let q = j; q < n; q++) out[q] = out[q + 1]; } } }
+    out[n++] = hi; return n;
   };
-  const strip = (pc, pr, qc, qr, sp, sq, lo, hi) => {
-    const A = [...new Set([...sp, lo, hi].filter(z => z >= lo && z <= hi))].sort((x, y) => x - y);
-    const Q = [...new Set([...sq, lo, hi].filter(z => z >= lo && z <= hi))].sort((x, y) => x - y);
+  const strip = (pc, pr, qc, qr, sp, ns, sq, nq, lo, hi) => {
+    const na = levels(sp, ns, lo, hi, zA), nb = levels(sq, nq, lo, hi, zQ);
     let i = 0, j = 0;
-    while (i < A.length - 1 || j < Q.length - 1) {
-      if (j < Q.length - 1 && (i === A.length - 1 || Q[j + 1] <= A[i + 1])) { tri(V(pc, pr, A[i]), V(qc, qr, Q[j]), V(qc, qr, Q[j + 1])); j++; }
-      else { tri(V(pc, pr, A[i]), V(qc, qr, Q[j]), V(pc, pr, A[i + 1])); i++; }
+    while (i < na - 1 || j < nb - 1) {
+      if (j < nb - 1 && (i === na - 1 || zQ[j + 1] <= zA[i + 1])) { tri(V(pc, pr, zA[i]), V(qc, qr, zQ[j]), V(qc, qr, zQ[j + 1])); j++; }
+      else { tri(V(pc, pr, zA[i]), V(qc, qr, zQ[j]), V(pc, pr, zA[i + 1])); i++; }
     }
   };
-  const iv = (r, c) => { if (r < 0 || c < 0 || r >= H || c >= W) return null; const i = r * W + c; return valid(i) ? [B[i], T[i]] : null; };
-  const eq = (a, b) => (!a && !b) || (a && b && a[0] === b[0] && a[1] === b[1]);
+  // a minus b (column intervals [B, T); b may be empty): up to two pieces, emitted in order
+  const minus = (aB, aT, hb, bB, bT, emit) => {
+    if (!hb) { emit(aB, aT); return; }
+    if (aB < bB) { const t = Math.min(aT, bB); if (t > aB) emit(aB, t); }
+    if (aT > bT) { const b = Math.max(aB, bT); if (aT > b) emit(b, aT); }
+  };
+  const cell = (r, c) => r < 0 || c < 0 || r >= H || c >= W ? -1 : valid(r * W + c) ? r * W + c : -1;
   // vertical walls x = c, per row
   for (let r = 0; r < H; r++) for (let c = 0; c <= W; c++) {
-    const L = iv(r, c - 1), R = iv(r, c);
-    if (eq(L, R)) continue;
-    const kN = zset(r, c), kS = zset(r + 1, c);
-    for (const [lo, hi] of diff(L, R)) strip(c, r + 1, c, r, kS, kN, lo, hi);   // faces +x
-    for (const [lo, hi] of diff(R, L)) strip(c, r, c, r + 1, kN, kS, lo, hi);   // faces -x
+    const l = cell(r, c - 1), q = cell(r, c);
+    if (l < 0 && q < 0) continue;
+    if (l >= 0 && q >= 0 && B[l] === B[q] && T[l] === T[q]) continue;
+    const nN = zset(r, c, zN), nS = zset(r + 1, c, zS);
+    if (l >= 0) minus(B[l], T[l], q >= 0, B[q], T[q], (lo, hi) => strip(c, r + 1, c, r, zS, nS, zN, nN, lo, hi));   // faces +x
+    if (q >= 0) minus(B[q], T[q], l >= 0, B[l], T[l], (lo, hi) => strip(c, r, c, r + 1, zN, nN, zS, nS, lo, hi));   // faces -x
   }
   // horizontal walls along line r, merged segments
   for (let r = 0; r <= H; r++) {
     const xs = line[r];
     for (let s = 0; s < xs.length - 1; s++) {
       const xa = xs[s], xb = xs[s + 1];
-      const Up = iv(r - 1, xa), Dn = iv(r, xa);
-      if (eq(Up, Dn)) continue;
-      const kW = zset(r, xa), kE = zset(r, xb);
-      for (const [lo, hi] of diff(Up, Dn)) strip(xa, r, xb, r, kW, kE, lo, hi);   // faces -y
-      for (const [lo, hi] of diff(Dn, Up)) strip(xb, r, xa, r, kE, kW, lo, hi);   // faces +y
+      const u = cell(r - 1, xa), d = cell(r, xa);
+      if (u < 0 && d < 0) continue;
+      if (u >= 0 && d >= 0 && B[u] === B[d] && T[u] === T[d]) continue;
+      const nW = zset(r, xa, zN), nE = zset(r, xb, zS);
+      if (u >= 0) minus(B[u], T[u], d >= 0, B[d], T[d], (lo, hi) => strip(xa, r, xb, r, zN, nW, zS, nE, lo, hi));   // faces -y
+      if (d >= 0) minus(B[d], T[d], u >= 0, B[u], T[u], (lo, hi) => strip(xb, r, xa, r, zS, nE, zN, nW, lo, hi));   // faces +y
     }
   }
   if (flatBottom) {
@@ -486,25 +525,37 @@ export function columnMesh(B, T, W, H, pxMM, zUnitMM, flatBottom = false) {
     for (let r = H; r > 0; r--) per.push([W, r]);
     for (const x of [...line[0]].reverse()) if (x > 0) per.push([x, 0]);
     for (let r = 0; r < H; r++) per.push([0, r]);
-    const ctr = pos.length / 3; pos.push(W * pxMM / 2, H * pxMM / 2, 0);
+    if (nv * 3 + 3 > pos.length) { const g = new Float32Array(pos.length * 2); g.set(pos); pos = g; }
+    const ctr = nv++; pos[ctr * 3] = W * pxMM / 2; pos[ctr * 3 + 1] = H * pxMM / 2; pos[ctr * 3 + 2] = 0;
     for (let k = 0; k < per.length; k++) {
       const a = per[k], b = per[(k + 1) % per.length];
       tri(ctr, V(b[0], b[1], 0), V(a[0], a[1], 0));
     }
   }
-  return { pos: new Float32Array(pos), idx: new Uint32Array(idx) };
+  return { pos: pos.slice(0, nv * 3), idx: idx.slice(0, ni) };
 }
 
 // edge check: every undirected edge used exactly twice, in opposite directions
 export function checkMesh(m) {
-  const cnt = new Map(); const n = m.idx.length / 3; let bad = 0;
-  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
-    const a = m.idx[t * 3 + k], b = m.idx[t * 3 + (k + 1) % 3];
-    const key = a * 4294967296 + b; cnt.set(key, (cnt.get(key) || 0) + 1);
-  }
-  for (const [key, v] of cnt) {
-    const a = Math.floor(key / 4294967296), b = key - a * 4294967296;
-    if (v !== 1 || cnt.get(b * 4294967296 + a) !== 1) { bad++; if (m.debug && m.debug.length < 400) m.debug.push([...m.pos.slice(a * 3, a * 3 + 3)], [...m.pos.slice(b * 3, b * 3 + 3)]); }
+  // out-neighbour lists per vertex (counting sort); a directed edge is fine if it occurs once and its reverse occurs once
+  const I = m.idx, E = I.length, n = E / 3; let V = 0;
+  for (let k = 0; k < E; k++) if (I[k] >= V) V = I[k] + 1;
+  const off = new Uint32Array(V + 1);
+  for (let t = 0; t < E; t += 3) { off[I[t] + 1]++; off[I[t + 1] + 1]++; off[I[t + 2] + 1]++; }
+  for (let v = 0; v < V; v++) off[v + 1] += off[v];
+  const nb = new Uint32Array(E), fill = off.slice(0, V);
+  for (let t = 0; t < E; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; nb[fill[a]++] = b; nb[fill[b]++] = c; nb[fill[c]++] = a; }
+  let bad = 0;
+  for (let a = 0; a < V; a++) {
+    const s0 = off[a], s1 = off[a + 1];
+    for (let j = s0; j < s1; j++) {
+      const b = nb[j]; let cnt = 1, seen = false;
+      for (let k = s0; k < j; k++) if (nb[k] === b) { seen = true; break; }
+      if (seen) continue;                                   // each distinct edge once
+      for (let k = j + 1; k < s1; k++) if (nb[k] === b) cnt++;
+      let rev = 0; for (let k = off[b], e = off[b + 1]; k < e; k++) if (nb[k] === a) rev++;
+      if (cnt !== 1 || rev !== 1) { bad++; if (m.debug && m.debug.length < 400) m.debug.push([m.pos[a * 3], m.pos[a * 3 + 1], m.pos[a * 3 + 2]], [m.pos[b * 3], m.pos[b * 3 + 1], m.pos[b * 3 + 2]]); }
+    }
   }
   return { tris: n, badEdges: bad };
 }

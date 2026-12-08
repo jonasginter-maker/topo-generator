@@ -137,7 +137,7 @@ $('rc_minor').addEventListener('change', () => {
   st.busy = true; $('load').disabled = true; showProg('Lade Wohnstraßen …', 0.5); worker.postMessage({ type: 'minor' });
 });
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
-function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') resize(); else drawMap(); }
+function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') { resize(); invalidate(); } else drawMap(); }
 
 function params() {
   return {
@@ -329,7 +329,8 @@ worker.onmessage = e => {
     } else $('citynote').hidden = true;
     setTab('view'); rebuild();
   } else if (m.type === 'built') {
-    st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); stats(); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
+    const tb = performance.now();
+    st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); stats(); console.info('[topo] timing ms: show ' + Math.round(performance.now() - tb)); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
     if (pending) { pending = false; rebuild(); }
   } else if (m.type === 'error') { st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); console.error('[topo]', m.msg); if (!st.built) { const e = $('empty'); e.className = 'err'; e.textContent = 'Fehler: ' + m.msg; e.style.display = 'grid'; setTab('view'); } if (pending) { pending = false; rebuild(); } }
 };
@@ -399,9 +400,12 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(-120, 220, -80); scene.add(sun);
 const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(150, 60, 150); scene.add(fill);
 const group = new THREE.Group(); group.rotation.x = -Math.PI / 2; scene.add(group);
-function resize() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+// the scene is only drawn when something changed (camera, model, colours, size) – not 60 times a second
+let dirty = true; const invalidate = () => { dirty = true; };
+ctl.addEventListener('change', invalidate);
+function resize() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); invalidate(); }
 new ResizeObserver(resize).observe(view);
-(function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); })();
+(function loop() { requestAnimationFrame(loop); if (view.style.display === 'none' || document.hidden) return; const moved = ctl.update(); if (moved || dirty) { dirty = false; renderer.render(scene, cam); } })();
 const meshes = {};   // key "tileIndex|part"
 const allParts = m => m.tiles.flatMap((t, ti) => Object.entries(t.parts).map(([k, p]) => [ti + '|' + k, p]));
 function showModel(m) {
@@ -419,7 +423,10 @@ function showModel(m) {
   const S = Math.max(TW, TH);
   if (first || Math.abs(S - (st.viewS || S)) > S * 0.2) { cam.position.set(0, S * 1.25, S * 1.45); ctl.target.set(0, 0, 0); }
   st.viewS = S;
-  ctl.maxDistance = S * 4; drawPals();
+  // very large models: fewer screen pixels per frame keep turning and zooming smooth
+  let nTri = 0; for (const t of m.tiles) for (const part of Object.values(t.parts)) nTri += part.idx.length / 3;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, nTri > 1.5e6 ? 1.25 : 2)); resize();
+  ctl.maxDistance = S * 4; drawPals(); invalidate();
 }
 function paletteChanged() {
   if (!st.built) return;
@@ -428,7 +435,7 @@ function paletteChanged() {
   for (const [, pt] of allParts(st.built)) pt.color = now[pt.roles[0]];
   st.built.colors = now; recolor(); stats();
 }
-function recolor() { const P = Object.fromEntries(allParts(st.built)); for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[P[k].color] || '#888'); }
+function recolor() { const P = Object.fromEntries(allParts(st.built)); for (const [k, me] of Object.entries(meshes)) me.material.color.set(FIL[P[k].color] || '#888'); invalidate(); }
 
 function stats() {
   const m = st.built, p = params(); if (!m) return;
