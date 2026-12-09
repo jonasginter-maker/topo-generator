@@ -68,6 +68,13 @@ button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
 optgroup{font-weight:600}#city:checked~*{}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mute);font-size:16px;padding:20px;line-height:1.6}
 #empty.err{color:var(--warn)}
+#lview{position:absolute;inset:0;display:none;overflow:auto;padding:14px 16px 30px}
+#lempty{display:grid;place-items:center;min-height:60%;text-align:center;color:var(--mute);font-size:16px;line-height:1.6}
+#lbig{display:grid;gap:6px;justify-items:center}#lbig img{max-width:100%;max-height:68vh;background:repeating-conic-gradient(light-dark(#e6e3dc,#23262a) 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:6px}
+#lbig .cap{font-size:13px;color:var(--mute);text-align:center}
+#lthumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+#lthumbs button{display:grid;gap:4px;padding:6px;text-align:left;font-size:12.5px;line-height:1.3}#lthumbs img{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:4px}
+#lthumbs button[aria-pressed=true]{outline:2px solid var(--acc)}
 #prog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;min-width:260px;display:none;box-shadow:0 10px 30px rgba(0,0,0,.2)}
 #prog div{height:6px;background:var(--line);border-radius:3px;margin-top:10px;overflow:hidden}#prog i{display:block;height:100%;background:var(--acc);width:0}
 .hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);background:color-mix(in srgb,var(--panel) 85%,transparent);padding:3px 8px;border-radius:6px}
@@ -75,7 +82,7 @@ optgroup{font-weight:600}#city:checked~*{}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 28</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 29</p></header>
 <aside>
   <section id="s1">
     <h2><b>1</b>Ausschnitt</h2>
@@ -192,18 +199,66 @@ optgroup{font-weight:600}#city:checked~*{}
     <div class="btns" style="margin-top:12px"><button class="pri" id="x3mf" disabled>3MF (Bambu / Orca)</button><button id="xstl" disabled>STL-Paket</button><button id="xsvg" disabled>SVG-Ebenen</button></div>
     <p class="note">3MF: ein Objekt, ein Teil pro Farbe, Teile schon den AMS-Slots 1–n zugeordnet. Spulen wie oben angegeben einlegen und in Bambu Studio synchronisieren. Daten: © OpenStreetMap-Mitwirkende (ODbL), Kartenkacheln: OpenFreeMap © OpenMapTiles, Höhen: AWS Terrain Tiles (Mapzen).</p>
   </section>
+  <section id="s6">
+    <h2><b>6</b>Laser (Bambu R1)</h2>
+    <p class="note" style="margin-top:0">Platten zum Schneiden und Gravieren, gestapelt verleimt. Nutzt den geladenen Ausschnitt, die Kartenteile aus 3 und Titel/Pin/Route.</p>
+    <label class="row">Bauart <span></span><select id="l_mode" style="grid-column:1/-1">
+      <option value="city" selected>Stadtkarte in Ebenen: Wasser · Land · Straßennetz · Rahmen</option><option value="relief">Höhenschichten: eine Platte je Stufe</option><option value="gray">Graustufen-Relief: eine Platte, Tiefengravur</option></select></label>
+    <label class="row">Arbeitsfläche <span></span><select id="l_bed" style="grid-column:1/-1">
+      <option value="600x300" selected>Bambu Lab R1 (600 × 300 mm)</option><option value="custom">eigene Arbeitsfläche</option></select></label>
+    <div id="l_bedc" class="sub" style="display:none">
+      <label class="chk">Breite <input id="l_bw" type="number" min="100" max="2000" step="1" value="600" style="width:80px"> × Tiefe <input id="l_bh" type="number" min="100" max="2000" step="1" value="300" style="width:80px"> mm</label></div>
+    <label class="row">Kartengröße (längste Seite, ohne Rahmen) <output id="o_l_size"></output><input id="l_size" type="range" min="80" max="580" step="5" value="250"></label>
+    <label class="row">Rahmen / Rand <output id="o_l_frame"></output><input id="l_frame" type="range" min="0" max="25" step="1" value="10"></label>
+    <p class="note" id="l_sizenote"></p>
+    <label class="row">Materialstärke je Platte <output id="o_l_thick"></output><input id="l_thick" type="range" min="1" max="6" step="0.5" value="3"></label>
+    <label class="row">Schnittbreite (Kerf, mit Testschnitt prüfen) <output id="o_l_kerf"></output><input id="l_kerf" type="range" min="0" max="0.4" step="0.01" value="0.15"></label>
+    <label class="row">Mindeststeg (schmalste Holzbrücke) <output id="o_l_steg"></output><input id="l_steg" type="range" min="0.6" max="3" step="0.1" value="1.2"></label>
+    <label class="row">Detail <output id="o_l_detail"></output><input id="l_detail" type="range" min="0.05" max="0.25" step="0.01" value="0.1"></label>
+    <div id="l_cutbox">
+      <div class="chk"><input type="checkbox" id="l_water" checked><label for="l_water">Gewässer ausschneiden, darunter eine Wasser-Platte (Acryl)</label></div>
+      <div id="l_citybox">
+        <div class="chk"><input type="checkbox" id="l_street" checked><label for="l_street">Straßennetz als eigene Platte ausschneiden (hängt am Rahmen)</label></div>
+        <div class="chk sub"><input type="checkbox" id="l_main"><label for="l_main">Hauptstraßen als zusätzliche Platte obendrauf</label></div>
+        <div class="chk sub"><input type="checkbox" id="l_loose"><label for="l_loose">lose Straßenstücke behalten</label></div>
+        <label class="row sub">Kleinstes Teil <output id="o_l_minpiece"></output><input id="l_minpiece" type="range" min="2" max="100" step="2" value="20"></label>
+        <div class="chk"><input type="checkbox" id="l_frameplate" checked><label for="l_frameplate">Rahmen-Platte obendrauf (Titel wird dort graviert)</label></div>
+      </div>
+      <div id="l_reliefbox" style="display:none">
+        <p class="note">Stufen, Verteilung und Glättung kommen aus <b>2 Gelände</b>. Gesamthöhe = Stufen × Materialstärke.</p>
+        <div class="chk"><input type="checkbox" id="l_guides" checked><label for="l_guides">Passlinie der nächsten Stufe ritzen (Klebehilfe)</label></div>
+      </div>
+      <label class="row">Straßen gravieren <span></span><select id="l_road" style="grid-column:1/-1"><option value="fill" selected>als Fläche (Straßenbreite)</option><option value="line">als Linie ritzen (Mittellinie)</option><option value="off">nicht gravieren</option></select></label>
+      <div class="chk"><input type="checkbox" id="l_bld" checked><label for="l_bld">Gebäude / Siedlung gravieren</label></div>
+      <div class="chk"><input type="checkbox" id="l_green" checked><label for="l_green">Wald &amp; Parks gravieren</label></div>
+      <div class="chk"><input type="checkbox" id="l_rail" checked><label for="l_rail">Bahngleise als Linie ritzen</label></div>
+      <div class="chk"><input type="checkbox" id="l_holes"><label for="l_holes">Passlöcher Ø 3 mm in den Rahmenecken (für Holzstifte)</label></div>
+    </div>
+    <div id="l_graybox" style="display:none">
+      <div class="chk"><input type="checkbox" id="l_gterr"><label for="l_gterr">in Stufen statt stufenlos</label></div>
+      <div class="chk"><input type="checkbox" id="l_gwater" checked><label for="l_gwater">Gewässer als tiefste Stelle</label></div>
+      <div class="chk"><input type="checkbox" id="l_ginv"><label for="l_ginv">umkehren (hoch = dunkel)</label></div>
+      <label class="row">Kontrast (Gamma) <output id="o_l_ggamma"></output><input id="l_ggamma" type="range" min="0.4" max="2.5" step="0.1" value="1"></label>
+      <label class="row">Tiefste Stelle (Grauwert) <output id="o_l_gmin"></output><input id="l_gmin" type="range" min="0" max="0.6" step="0.05" value="0"></label>
+      <p class="note">Weiß = keine Gravur, Schwarz = tiefste Gravur. Das PNG trägt die Auflösung (DPI), damit es in Originalgröße importiert wird.</p>
+    </div>
+    <div class="btns" style="margin-top:12px"><button class="pri" id="l_calc" disabled>Laser-Platten berechnen</button><button id="l_zip" disabled>Laser-Paket (ZIP)</button></div>
+    <div class="stats" id="l_stats" style="margin-top:10px"></div>
+    <p class="note" id="l_note"></p>
+  </section>
 </aside>
 <main>
-  <div class="tabs"><div class="seg" id="tab"><button data-v="map" aria-pressed="true">Karte</button><button data-v="view" aria-pressed="false" style="white-space:nowrap">3D-Vorschau</button></div><span id="status"></span></div>
+  <div class="tabs"><div class="seg" id="tab"><button data-v="map" aria-pressed="true">Karte</button><button data-v="view" aria-pressed="false" style="white-space:nowrap">3D-Vorschau</button><button data-v="laser" aria-pressed="false">Laser</button></div><span id="status"></span></div>
   <div class="stage" id="stage">
     <div id="map"><div id="tiles"></div><div id="sq"></div><svg id="pinmk" viewBox="0 0 24 24"><path d="M12 23s-8-7.6-8-13a8 8 0 0 1 16 0c0 5.4-8 13-8 13z" fill="#d2412a" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="3" fill="#fff"/></svg>
       <div class="zoom"><button id="zin" aria-label="Hineinzoomen">+</button><button id="zout" aria-label="Herauszoomen">−</button></div>
       <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</div></div>
     <div id="view"><div id="empty"><div>Noch kein Modell.<br>Links bei <b>1 Ausschnitt</b> den Ort wählen und <b>„Daten laden“</b> drücken.</div></div><span class="hint">Ziehen = drehen · Scrollen = zoomen · Rechtsklick = verschieben</span></div>
+    <div id="lview"><div id="lempty">Noch keine Laser-Platten.<br>Erst <b>„Daten laden“</b>, dann links bei <b>6 Laser</b> „Laser-Platten berechnen“.</div><div id="lbig"></div><div id="lthumbs"></div></div>
     <div id="prog"><span id="ptxt">…</span><div><i id="pbar"></i></div></div>
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=28"></script>
+<script type="module" src="./js/app.js?v=29"></script>
 </body>
 </html>

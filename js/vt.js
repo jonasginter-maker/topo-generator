@@ -91,7 +91,8 @@ const lon2tx = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2ty = (lat, z) => (1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * 2 ** z;
 const ty2lat = (ty, z) => { const n = Math.PI - 2 * Math.PI * ty / 2 ** z; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
 
-const WANT = new Set(['transportation', 'building', 'water', 'waterway', 'landcover', 'landuse', 'aeroway']);
+const WANT = new Set(['transportation', 'building', 'water', 'waterway', 'landcover', 'landuse', 'aeroway', 'park']);
+const PARK = new Set(['park', 'garden', 'recreation_ground', 'golf_course', 'village_green', 'playground']);   // laser: green areas in the city
 const SETTL = new Set(['residential', 'commercial', 'industrial', 'retail']);
 const RAIL = new Set(['rail', 'narrow_gauge', 'light_rail']);
 
@@ -100,7 +101,7 @@ export async function fetchVT(frame, opt, progress, cache) {
   const b = frame.bbox(), tpl = await tileTemplate();
   const x0 = Math.floor(lon2tx(b.w, Z)), x1 = Math.floor(lon2tx(b.e, Z)), y0 = Math.floor(lat2ty(b.n, Z)), y1 = Math.floor(lat2ty(b.s, Z));
   const jobs = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push([x, y]);
-  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
+  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [] };
   let done = 0, fromCache = 0;
   const one = async ([tx, ty]) => {
     const key = `vt:${Z}/${tx}/${ty}`;
@@ -152,7 +153,9 @@ function addTile(L, tx, ty, frame, opt, feats) {
     const t = f.tags; if (f.type !== 2 || t.brunnel === 'tunnel') continue;
     if (t.class === 'river' || ((t.class === 'stream' || t.class === 'canal') && t.name)) lines(f, t.class, feats.wlines);
   }
-  for (const f of L.landcover || []) if (f.type === 3 && f.tags.class === 'wood') feats.forest.push(polys(f));
+  for (const f of L.landcover || []) { if (f.type !== 3) continue; if (f.tags.class === 'wood') feats.forest.push(polys(f)); else if (PARK.has(f.tags.subclass)) feats.park.push(polys(f)); }
+  for (const f of L.park || []) if (f.type === 3 && PARK.has(f.tags.class)) feats.park.push(polys(f));
+  for (const f of L.landuse || []) if (f.type === 3 && f.tags.class === 'cemetery') feats.park.push(polys(f));
   for (const f of L.landuse || []) if (f.type === 3 && SETTL.has(f.tags.class)) feats.settl.push(polys(f));
   if (opt.buildings) for (const f of L.building || []) if (f.type === 3) feats.bld.push(polys(f));
 }

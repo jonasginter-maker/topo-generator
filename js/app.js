@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=28';
-import { geocode } from './data.js?v=28';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=28';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=29';
+import { geocode } from './data.js?v=29';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=29';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=28', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=29', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -137,7 +137,7 @@ $('rc_minor').addEventListener('change', () => {
   st.busy = true; $('load').disabled = true; showProg('Lade Wohnstraßen …', 0.5); worker.postMessage({ type: 'minor' });
 });
 $('tab').querySelectorAll('button').forEach(b => b.onclick = () => setTab(b.dataset.v));
-function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; if (v === 'view') { resize(); invalidate(); } else drawMap(); }
+function setTab(v) { $('tab').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); $('map').style.display = v === 'map' ? 'block' : 'none'; $('view').style.display = v === 'view' ? 'block' : 'none'; $('lview').style.display = v === 'laser' ? 'block' : 'none'; if (v === 'view') { resize(); invalidate(); } else if (v === 'map') drawMap(); }
 
 function params() {
   return {
@@ -315,9 +315,10 @@ worker.onmessage = e => {
     status(`Datenpaket übernommen (${m.n} Abschnitte). Jetzt „Daten laden“ – geht ohne Server.`);
   }
   else if (m.type === 'cache-cleared') status('Kartendaten-Speicher geleert.');
+  else if (m.type === 'laser') { st.busy = false; hideProg(); if (m.seq === st.lseq) laserShow(m); if (pending) { pending = false; rebuild(); } if (lpending) { lpending = false; laserCalc(); } }
   else if (m.type === 'loaded') {
     if (m.src === 'vt') st.minorLoaded = true;
-    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; tileNote(); saveLast();
+    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; $('l_calc').disabled = false; st.laser = null; tileNote(); saveLast();
     status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60 && !st.hasDefaults) {
       // flat-city preset (tuned on Bremen)
@@ -330,9 +331,9 @@ worker.onmessage = e => {
     setTab('view'); rebuild();
   } else if (m.type === 'built') {
     const tb = performance.now();
-    st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); stats(); console.info('[topo] timing ms: show ' + Math.round(performance.now() - tb)); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
+    st.busy = false; hideProg(); st.built = m; $('empty').style.display = 'none'; showModel(m); if (lpending) { lpending = false; laserCalc(); } stats(); console.info('[topo] timing ms: show ' + Math.round(performance.now() - tb)); ['x3mf', 'xstl', 'xsvg'].forEach(id => $(id).disabled = false);
     if (pending) { pending = false; rebuild(); }
-  } else if (m.type === 'error') { st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); console.error('[topo]', m.msg); if (!st.built) { const e = $('empty'); e.className = 'err'; e.textContent = 'Fehler: ' + m.msg; e.style.display = 'grid'; setTab('view'); } if (pending) { pending = false; rebuild(); } }
+  } else if (m.type === 'error') { lpending = false; st.busy = false; $('load').disabled = false; hideProg(); status('Fehler: ' + m.msg); console.error('[topo]', m.msg); if (!st.built) { const e = $('empty'); e.className = 'err'; e.textContent = 'Fehler: ' + m.msg; e.style.display = 'grid'; setTab('view'); } if (pending) { pending = false; rebuild(); } }
 };
 
 // ---------------------------------------------------------------- palettes
@@ -538,4 +539,86 @@ try {
   if (last) { applyDefaults(last); if (last.q) $('q').value = last.q; $('defnote').textContent = 'Letzte Sitzung wiederhergestellt.' + (last.loaded ? ' Kartendaten werden aus dem Speicher geladen …' : ''); if (last.loaded) setTimeout(() => $('load').click(), 300); }
   else if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; }
 } catch {}
-pinUI(); tileNote(); drawPals(); drawMap(); status('Ort wählen und „Daten laden“ drücken');
+
+// ---------------------------------------------------------------- LASER
+const LSL = { l_size: v => v + ' mm', l_frame: v => +v ? v + ' mm' : 'ohne', l_thick: v => fmt(v) + ' mm', l_kerf: v => fmt(v, 2) + ' mm', l_steg: v => fmt(v) + ' mm', l_detail: v => fmt(v, 2) + ' mm', l_minpiece: v => v + ' mm²', l_ggamma: v => fmt(v), l_gmin: v => Math.round(v * 100) + ' %' };
+for (const [id, f] of Object.entries(LSL)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
+let lpending = false, ltimer = null; st.lseq = 0; st.laser = null;
+const lbed = () => $('l_bed').value === 'custom' ? [+$('l_bw').value || 600, +$('l_bh').value || 300] : $('l_bed').value.split('x').map(Number);
+const fitsBed = (w, h, [bw, bh]) => (w <= bw + 1e-6 && h <= bh + 1e-6) || (h <= bw + 1e-6 && w <= bh + 1e-6);
+const perSheet = (w, h, [bw, bh], gap = 3) => Math.max(Math.floor((bw + gap) / (w + gap)) * Math.floor((bh + gap) / (h + gap)), Math.floor((bw + gap) / (h + gap)) * Math.floor((bh + gap) / (w + gap)));
+function laserUI() {
+  const m = $('l_mode').value;
+  $('l_cutbox').style.display = m === 'gray' ? 'none' : 'block'; $('l_graybox').style.display = m === 'gray' ? 'block' : 'none';
+  $('l_citybox').style.display = m === 'city' ? 'block' : 'none'; $('l_reliefbox').style.display = m === 'relief' ? 'block' : 'none';
+  $('l_bedc').style.display = $('l_bed').value === 'custom' ? 'block' : 'none';
+  // plate size before calculating
+  const a = st.loaded ? st.ratio : ratio(), L = +$('l_size').value, f = +$('l_frame').value, strip = $('title_on').checked ? +$('title_h').value : 0;
+  const mw = a >= 1 ? L : L * a, mh = mw / a, pw = mw + 2 * f, ph = mh + 2 * f + strip, bed = lbed(), ok = fitsBed(pw, ph, bed);
+  $('l_sizenote').innerHTML = `Platte ${fmt(pw, 0)} × ${fmt(ph, 0)} mm` + (strip ? ` (inkl. Titelleiste ${strip} mm)` : '') + ' · ' + (ok ? `<span class="ok">passt auf ${bed[0]} × ${bed[1]} mm, ${perSheet(pw, ph, bed)} je Bogen</span>` : `<b class="bad">größer als die Arbeitsfläche ${bed[0]} × ${bed[1]} mm – Kartengröße oder Rahmen verkleinern</b>`);
+}
+const LIDS = ['l_mode', 'l_bed', 'l_bw', 'l_bh', 'l_size', 'l_frame', 'l_thick', 'l_kerf', 'l_steg', 'l_detail', 'l_water', 'l_street', 'l_main', 'l_loose', 'l_minpiece', 'l_frameplate', 'l_guides', 'l_road', 'l_bld', 'l_green', 'l_rail', 'l_holes', 'l_gterr', 'l_gwater', 'l_ginv', 'l_ggamma', 'l_gmin'];
+LIDS.forEach(id => { $(id).addEventListener('input', laserUI); $(id).addEventListener('change', () => { laserUI(); if (st.laser) laserSoon(); }); });
+['title_on', 'title_h', 'fmt'].forEach(id => $(id).addEventListener('input', laserUI));
+// geometry / map-part settings shared with the 3D print also refresh existing laser plates
+[...geomIds, 'title_t', 'title_s', 'pin_shape', 'pin_size', 'pin_rot'].forEach(id => $(id).addEventListener('change', () => { if (st.laser) laserSoon(); }));
+laserUI();
+function laserParams() {
+  const p = params();
+  p.laser = { mode: $('l_mode').value, sizeMM: +$('l_size').value, frameMM: +$('l_frame').value, thickMM: +$('l_thick').value, kerfMM: +$('l_kerf').value, stegMM: +$('l_steg').value, detailMM: +$('l_detail').value,
+    waterCut: $('l_water').checked && $('sh_water').checked, streetPlate: $('l_street').checked, mainPlate: $('l_main').checked, streetLoose: $('l_loose').checked, minPieceMM2: +$('l_minpiece').value,
+    framePlate: $('l_frameplate').checked, guides: $('l_guides').checked, roadEngrave: $('l_road').value, bldEngrave: $('l_bld').checked, greenEngrave: $('l_green').checked, railScore: $('l_rail').checked,
+    holes: $('l_holes').checked, holeMM: 3, grayTerrace: $('l_gterr').checked, grayWater: $('l_gwater').checked, grayInvert: $('l_ginv').checked, grayGamma: +$('l_ggamma').value, grayMin: +$('l_gmin').value };
+  return p;
+}
+function laserSoon() { clearTimeout(ltimer); ltimer = setTimeout(laserCalc, 400); }
+function laserCalc() {
+  if (!st.loaded) { status('Erst „Daten laden“.'); return; }
+  if (st.busy) { lpending = true; return; }
+  st.busy = true; st.lseq++; showProg('Laser-Platten …', 0); setTab('laser');
+  worker.postMessage({ type: 'laser', p: laserParams(), seq: st.lseq });
+}
+$('l_calc').onclick = laserCalc;
+let lurls = [];
+function laserShow(m) {
+  for (const u of lurls) URL.revokeObjectURL(u); lurls = [];
+  const url = (txt, type = 'image/svg+xml') => { const u = URL.createObjectURL(new Blob([txt], { type })); lurls.push(u); return u; };
+  st.laser = { ...m, p: laserParams() };
+  $('lempty').style.display = 'none'; $('l_zip').disabled = false;
+  const big = $('lbig'), th = $('lthumbs');
+  const show = (src, cap) => { big.innerHTML = ''; const im = document.createElement('img'); im.src = src; im.alt = cap; const c = document.createElement('div'); c.className = 'cap'; c.textContent = cap; big.append(im, c); };
+  const L = st.laser.p.laser, stack = `${m.plates.length} Platten à ${fmt(L.thickMM)} mm = ${fmt(m.plates.length * L.thickMM)} mm hoch`;
+  const pv = url(m.preview); show(pv, L.mode === 'gray' ? 'Graustufen-Relief (Weiß = keine Gravur)' : `Vorschau gestapelt · ${stack}`);
+  th.innerHTML = '';
+  const tb = (src, title, sub, sel) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', !!sel); const im = document.createElement('img'); im.src = src; im.alt = title; const t = document.createElement('b'); t.textContent = title; const s2 = document.createElement('span'); s2.className = 'note'; s2.style.margin = 0; s2.textContent = sub; b.append(im, t, s2);
+    b.onclick = () => { th.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); show(src, title + ' · ' + sub); }; th.appendChild(b); };
+  tb(pv, 'Gestapelt', L.mode === 'gray' ? 'Graustufen' : stack, true);
+  m.plates.forEach(pl => tb(url(pl.view), pl.name, `${pl.mat} · Schnitt ${fmt(pl.stats.cutM)} m · ${pl.stats.parts} Teil${pl.stats.parts === 1 ? '' : 'e'}`));
+  // stats
+  const bed = lbed(), ok = fitsBed(m.plateW, m.plateH, bed), ps = perSheet(m.plateW, m.plateH, bed);
+  let cut = 0, eng = 0, line = 0, loose = 0; for (const pl of m.plates) { cut += pl.stats.cutM; eng += pl.stats.engCM2; line += pl.stats.lineM; loose += Math.max(0, pl.stats.parts - 1); }
+  const rows = [['Platten', String(m.plates.length)], ['Plattengröße', `${fmt(m.plateW, 0)} × ${fmt(m.plateH, 0)} mm`], ['Arbeitsfläche', ok ? `<b class="ok">passt (${ps} je Bogen ${bed[0]} × ${bed[1]})</b>` : `<b class="bad">zu groß für ${bed[0]} × ${bed[1]} mm</b>`],
+    ['Maßstab', '1:' + Math.round(m.scale).toLocaleString('de-DE')], ['Material gesamt', `${fmt(m.plates.length * m.plateW * m.plateH / 1e6, 2)} m² (${Math.ceil(m.plates.length / Math.max(1, ps))} Bögen)`],
+    ['Schnittlänge', fmt(cut) + ' m'], ['Gravurfläche', fmt(eng, 0) + ' cm²'], ...(line ? [['Ritzlinien', fmt(line) + ' m']] : []), ['Lose Teile', loose ? `${loose.toLocaleString('de-DE')} (werden aufgeklebt)` : 'keine'],
+    ...(m.nlev > 1 && L.mode !== 'gray' ? [['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m in ${m.nlev} Stufen`]] : []), ['Auflösung', fmt(m.px, 2) + ' mm' + (m.px > L.detailMM + 1e-6 ? ' (für die Größe vergröbert)' : '')]];
+  $('l_stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+  $('l_note').textContent = L.mode === 'city' && !L.streetPlate && L.roadEngrave === 'off' ? 'Hinweis: Straßen sind weder Platte noch Gravur.' : '';
+  status(`Laser: ${m.plates.length} Platten berechnet`);
+}
+function laserReadme(m) {
+  const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
+    ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 29)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+    (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
+    : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.holes ? 'Passlöcher Ø 3 mm in den Rahmenecken: beim Verleimen Holzstifte durchstecken.\n' : ''}\n`) +
+    `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+}
+const fileSafe = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+$('l_zip').onclick = () => busyDo('Packe Laser-Paket …', async () => {
+  const m = st.laser, enc = new TextEncoder(), files = [];
+  for (const pl of m.plates) files.push([fileSafe(pl.name) + '.svg', enc.encode(pl.svg)]);
+  if (m.png) files.push(['relief_graustufen.png', m.png]);
+  files.push(['00_vorschau_gestapelt.svg', enc.encode(m.preview)], ['LIESMICH.txt', enc.encode(laserReadme(m))]);
+  save(await zip(files), slug() + '_laser.zip');
+});
+pinUI(); tileNote(); drawPals(); drawMap(); laserUI(); status('Ort wählen und „Daten laden“ drücken');

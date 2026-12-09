@@ -1,9 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=28';
-import { fetchVT } from './vt.js?v=28';
-import { tileCache } from './data.js?v=28';
-import { makeWeserstadion } from './stadium.js?v=28';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals } from './core.js?v=28';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=29';
+import { fetchVT } from './vt.js?v=29';
+import { tileCache } from './data.js?v=29';
+import { makeWeserstadion } from './stadium.js?v=29';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall } from './core.js?v=29';
+import { maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=29';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -23,6 +24,10 @@ self.onmessage = async e => {
     if (m.type === 'pkg-export') { const list = await exportPackage(); post('pkg', { list }); return; }
     if (m.type === 'pkg-import') { const n = await importPackage(m.list); post('pkg-imported', { n }); return; }
     if (m.type === 'cache-clear') { await clearCache(); post('cache-cleared', {}); return; }
+    if (m.type === 'laser') {
+      if (!S.frame) throw new Error('Noch keine Daten geladen');
+      const r = await buildLaser(m.p); post('laser', { ...r, seq: m.seq }, r.png ? [r.png.buffer] : []); return;
+    }
     if (m.type === 'minor') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       await fetchMinor(S.frame, msg => prog(msg + ' …', 0.5), part => { for (const x of classify(part, S.frame).roads) S.feats.roads.push(x); });
@@ -33,7 +38,7 @@ self.onmessage = async e => {
       const frame = makeFrame(m.lat, m.lon, m.wM, m.hM);
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, Math.max(m.wM, m.hM) / 2000, f => prog('Lade Höhendaten …', f * 0.4));
-      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [] };
+      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [] };
       let src = 'osm';
       if (m.src === 'vt') {
         try {
@@ -42,7 +47,7 @@ self.onmessage = async e => {
         } catch (e) { prog('Kartenkacheln nicht erreichbar – nehme Overpass …', 0.4); console.warn('[topo] vt', e.message); }
       }
       if (src === 'osm') await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
-        const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k]) feats[k].push(x);
+        const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k] || []) feats[k].push(x);
       });
       prog('Ordne Kartendaten …', 0.9);
       let zmin = Infinity, zmax = -Infinity;
@@ -307,3 +312,203 @@ function drawPin(frame, W, H, pxMM, pin) {
   if (pin.shape === 'flagge') { for (let i = 0; i < pin1.length; i++) if (pin2[i]) pin1[i] = 1; }
   return { pin1, pin2 };
 }
+
+// ================================================================ LASER (Bambu R1 & Co.): gestapelte Platten als SVG
+// Logik wie bei Ebenen-Karten (LaserMapMaker): unten Wasser-Basis, darauf Land mit ausgeschnittenem Wasser,
+// darauf das ausgeschnittene Straßennetz am Rahmen, optional Hauptstraßen, oben ein Rahmen mit Titel.
+// Relief-Modus: eine Platte je Höhenstufe mit Passlinie der nächsten Stufe. Graustufen: ein PNG mit DPI.
+const LROAD = { motorway: 2.4, trunk: 2.2, primary: 2.0, secondary: 1.6, tertiary: 1.4, unclassified: 1.0, residential: 1.0, living_street: 1.0,
+  runway: 3.0, taxiway: 1.2, motorway_link: 1.0, trunk_link: 1.0, primary_link: 1.0, secondary_link: 1.0, tertiary_link: 1.0 };
+const MAT = { water: '#5d8fb8', street: '#ead7b5', main: '#f5ead2', frame: '#7d5d40', gray: '#c9a77f' };
+const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
+const OVER = { bld: 'rgba(55,35,20,.78)', road: 'rgba(55,35,20,.45)', green: 'rgba(60,85,35,.55)', water: 'rgba(40,90,140,.6)', text: 'rgba(40,25,15,.85)', pin: 'rgba(150,20,40,.85)' };
+
+function canvasMask(W, H, draw) {
+  const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.fillStyle = '#fff'; cx.strokeStyle = '#fff'; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  draw(cx);
+  const d = cx.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) o[i] = d[i * 4] > 127 ? 1 : 0; return o;
+}
+function textMask(text, sizeMM, px, weight = 700) {
+  const k = 1 / px, probe = new OffscreenCanvas(8, 8).getContext('2d'), font = `${weight} ${Math.max(1, sizeMM * k)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  probe.font = font; const w = Math.ceil(probe.measureText(text).width) + 4, h = Math.ceil(sizeMM * k * 1.1) + 4;
+  const m = canvasMask(w, h, g => { g.font = font; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(text, w / 2, h / 2); });
+  return { m, w, h };
+}
+function blit(dst, DW, DH, src, sw, sh, cx, cy) {
+  const x0 = Math.round(cx - sw / 2), y0 = Math.round(cy - sh / 2);
+  for (let r = 0; r < sh; r++) { const y = y0 + r; if (y < 0 || y >= DH) continue; for (let c = 0; c < sw; c++) { const x = x0 + c; if (x < 0 || x >= DW) continue; if (src[r * sw + c]) dst[y * DW + x] = 1; } }
+}
+
+async function buildLaser(p) {
+  const L = p.laser, fr = S.frame, f = S.feats, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
+  const a = fr.wM / fr.hM, strip0 = p.title ? p.title.hMM : 0;
+  let mapW = a >= 1 ? L.sizeMM : L.sizeMM * a, mapH = mapW / a;
+  let px = L.detailMM;
+  const cells0 = ((mapW + 2 * L.frameMM) / px) * ((mapH + 2 * L.frameMM + strip0) / px);
+  if (cells0 > 12e6) px *= Math.sqrt(cells0 / 12e6);
+  const W = Math.round(mapW / px), H = Math.round(mapH / px); px = mapW / W; mapH = H * px;
+  const F = Math.round(L.frameMM / px), SX = strip0 ? Math.round(strip0 / px) : 0, PW = W + 2 * F, PH = H + 2 * F + SX, N = W * H, PN = PW * PH;
+  const plateW = PW * px, plateH = PH * px, cell = fr.wM / W, mm = v => v / px;
+  const X = x => (x + fr.hx) / cell, Y = y => (fr.hy - y) / cell;
+  prog('Laser: Kartenteile rastern …', 0.05);
+  // ---- masks on the map grid
+  const path = (g, q) => { g.moveTo(X(q[0]), Y(q[1])); for (let i = 2; i < q.length; i += 2) g.lineTo(X(q[i]), Y(q[i + 1])); };
+  const polys = (g, list) => { for (const ps of list) { g.beginPath(); for (const r of ps) { path(g, r.p); g.closePath(); } g.fill('evenodd'); } };
+  const lines = (g, list, wmm) => { for (const l of list) { const w = wmm(l); if (!w) continue; g.lineWidth = Math.max(1, mm(w)); g.beginPath(); path(g, l.p); g.stroke(); } };
+  const cls = l => ROAD_CLASS[l.k], on = l => p.roadClasses[cls(l)] && p.show.road;
+  const sc = p.roadScale || 1;
+  const cutW = l => on(l) ? Math.max(L.stegMM, LROAD[l.k] * sc) : 0;
+  const engW = l => on(l) ? Math.max(0.25, LROAD[l.k] * 0.45 * sc) : 0;
+  const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : p.streams ? 0.6 : 0); }) : new Uint8Array(N);
+  const roadCut = canvasMask(W, H, g => { lines(g, f.roads, cutW); if (p.roadClasses.main && p.show.road) polys(g, f.apron); });
+  const mainCut = canvasMask(W, H, g => { lines(g, f.roads.filter(l => cls(l) === 'main'), cutW); if (p.roadClasses.main && p.show.road) polys(g, f.apron); });
+  const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (p.roadClasses.main && p.show.road) polys(g, f.apron); });
+  const bld = p.show.settl ? canvasMask(W, H, g => polys(g, S.buildings && f.bld.length ? f.bld : f.settl)) : new Uint8Array(N);
+  const green = p.show.forest ? canvasMask(W, H, g => { polys(g, f.forest); polys(g, f.park || []); }) : new Uint8Array(N);
+  let pin = null;
+  if (p.pin && p.pin.on) {
+    if (p.pin.shape === 'stadion' || p.pin.shape === 'modell') {
+      const src = p.pin.shape === 'stadion' ? (STADIUM && STADIUM.size === p.pin.sizeMM ? STADIUM : (STADIUM = { ...makeWeserstadion(p.pin.sizeMM), size: p.pin.sizeMM })) : MODEL;
+      if (src) pin = placeModel(fr, W, H, px, p.pin, src).foot;
+    } else { const d = drawPin(fr, W, H, px, p.pin); pin = d.pin1; for (let i = 0; i < N; i++) if (d.pin2[i]) pin[i] = 0; }
+  }
+  lap('raster');
+  // water: no specks, no land slivers between water bodies (they would break out of the plate)
+  let water = cleanSmall(water0, W, H, Math.max(2, Math.round(1.5 / (px * px))));
+  if (L.waterCut) { const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1; const lo = openR(land, W, H, mm(Math.max(0.3, L.stegMM / 2))); for (let i = 0; i < N; i++) water[i] = lo[i] ? 0 : 1; }
+  // ---- levels
+  let lev = new Int32Array(N), nlev = 1, L0 = null;
+  if (L.mode !== 'city') {
+    prog('Laser: Höhenstufen …', 0.2);
+    const key = 'L' + W + 'x' + H; if (S.laserDemKey !== key) { S.laserDem = sampleDEM(S.dem, fr, W, H); S.laserDemKey = key; }
+    L0 = computeLevels(S.laserDem, W, H, { ...p, pxMM: px, cellM: cell, minIslandMM2: Math.max(p.minIslandMM2, L.stegMM * L.stegMM * 4) });
+    lev = L0.lev; for (const v of lev) nlev = Math.max(nlev, v + 1);
+  }
+  lap('levels');
+  // ---- plate-grid helpers
+  const toPlate = m => { const o = new Uint8Array(PN); for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (m[r * W + c]) o[(r + F) * PW + c + F] = 1; return o; };
+  const ring = new Uint8Array(PN); for (let r = 0; r < PH; r++) for (let c = 0; c < PW; c++) if (r < F || c < F || c >= F + W || r >= F + H) ring[r * PW + c] = 1;
+  const holes = L.holes && L.frameMM >= 6 ? (() => { const R = mm(L.holeMM / 2), q = mm(L.frameMM / 2), cs = [[q, q], [PW - q, q], [q, PH - q], [PW - q, PH - q]], o = new Uint8Array(PN);
+    for (const [cx, cy] of cs) for (let r = Math.floor(cy - R - 1); r <= cy + R + 1; r++) for (let c = Math.floor(cx - R - 1); c <= cx + R + 1; c++) if (r >= 0 && c >= 0 && r < PH && c < PW && Math.hypot(c + 0.5 - cx, r + 0.5 - cy) <= R) o[r * PW + c] = 1; return o; })() : null;
+  const finish = m => { if (holes) for (let i = 0; i < PN; i++) if (holes[i]) m[i] = 0; return m; };
+  const and = (x, y) => { const o = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) o[i] = x[i] && y[i] ? 1 : 0; return o; };
+  const minus = (x, ...ys) => { const o = Uint8Array.from(x); for (const y of ys) if (y) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 0; return o; };
+  const count = m => { let n = 0; for (let i = 0; i < m.length; i++) n += m[i]; return n; };
+  const cutRings = m => maskRings(m, PW, PH, px, { grow: L.kerfMM / 2, minArea: 0.2, tol: 0.035, smooth: 2 });
+  const fillRings = m => maskRings(m, W, H, px, { ox: F, oy: F, minArea: 0.03, tol: 0.03 });
+  // vectors: frame metres -> plate mm, clipped to the map window
+  const vx = x => (x + fr.hx) / fr.wM * W * px + F * px, vy = y => (fr.hy - y) / fr.hM * H * px + F * px;
+  const vec = q => { const o = new Array(q.length); for (let i = 0; i < q.length; i += 2) { o[i] = vx(q[i]); o[i + 1] = vy(q[i + 1]); } return o; };
+  const clipMap = ls => ls.flatMap(l => clipLine(l, F * px, F * px, (F + W) * px, (F + H) * px));
+  const rail = L.railScore && p.show.rail ? clipMap(f.rail.filter(l => l.k === 'rail').map(l => vec(l.p))) : [];
+  const route = p.route && GPX ? clipMap(GPX.map(seg => { const o = []; for (const [la, lo] of seg) { const [x, y] = fr.toXY(la, lo); o.push(vx(x), vy(y)); } return o; })) : [];
+  const roadLines = L.roadEngrave === 'line' ? clipMap(f.roads.filter(l => on(l)).map(l => vec(l.p))) : [];
+  // split polylines by the level they run on (relief mode)
+  const levAt = (x, y) => { const c = Math.min(W - 1, Math.max(0, Math.floor(x / px - F))), r = Math.min(H - 1, Math.max(0, Math.floor(y / px - F))); return lev[r * W + c]; };
+  const byLevel = ls => { const out = Array.from({ length: nlev }, () => []); for (const l of ls) { let cur = null, ck = -1;
+    for (let i = 2; i < l.length; i += 2) { const k = levAt((l[i - 2] + l[i]) / 2, (l[i - 1] + l[i + 1]) / 2); if (k !== ck || !cur) { if (cur) out[ck].push(cur); cur = [l[i - 2], l[i - 1]]; ck = k; } cur.push(l[i], l[i + 1]); }
+    if (cur) out[ck].push(cur); } return out; };
+  const railL = byLevel(rail), routeL = byLevel(route), roadL = byLevel(roadLines);
+  // ---- plates (bottom -> top)
+  const plates = [];
+  const add = (name, mat, matName, m, fills = {}, ls = {}) => plates.push({ name, mat, matName, m, fills, lines: ls });
+  const fullPlate = () => finish(new Uint8Array(PN).fill(1));
+  const water2 = L.waterCut ? water : null;
+  if (L.mode === 'gray') {
+    add('Relief (Graustufen)', MAT.gray, 'Holz/Acryl, Graustufen-Gravur', fullPlate());
+  } else {
+    if (L.waterCut && count(water)) add('Wasser-Basis', MAT.water, 'blaues Acryl oder blau lackiertes MDF', fullPlate());
+    const streetPlate = L.mode === 'city' && L.streetPlate && p.show.road;
+    for (let k = 0; k < nlev; k++) {
+      prog(`Laser: Platte ${plates.length + 1} …`, 0.3 + 0.5 * k / nlev);
+      let reg = new Uint8Array(N); for (let i = 0; i < N; i++) reg[i] = lev[i] >= k ? 1 : 0;
+      if (water2) reg = minus(reg, water2);
+      if (k > 0) reg = cleanSmall(openR(reg, W, H, mm(L.stegMM / 2)), W, H, Math.round(2 / (px * px)));
+      const nxt = new Uint8Array(N); for (let i = 0; i < N; i++) nxt[i] = lev[i] >= k + 1 && reg[i] ? 1 : 0;
+      const vis = minus(reg, nxt), zone = k + 1 < nlev ? and(reg, dilateR(vis, W, H, mm(1))) : reg;
+      const pm = k === 0 ? (() => { const o = toPlate(reg); for (let i = 0; i < PN; i++) if (ring[i]) o[i] = 1; return o; })() : (() => { const o = toPlate(reg); if (F) for (let i = 0; i < PN; i++) if (ring[i]) o[i] = 1; return o; })();
+      const fills = {}, ls = {};
+      const roadF = !streetPlate && L.roadEngrave === 'fill' ? and(roadEng, zone) : null;
+      if (L.bldEngrave) fills.bld = fillRings(minus(and(bld, zone), roadF, water2));
+      if (roadF) fills.road = fillRings(minus(roadF, water2));
+      if (L.greenEngrave) fills.green = fillRings(minus(and(green, zone), roadF, bld, water2));
+      if (!L.waterCut && p.show.water) fills.water = fillRings(minus(and(water, zone), roadF));
+      if (pin) fills.pin = fillRings(and(pin, zone));
+      if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
+      ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
+      if (roadL[k].length && !streetPlate) ls.roadline = roadL[k];
+      add(L.mode === 'city' ? 'Land' : `Stufe ${k + 1} von ${nlev}`, woodTone(k, nlev), L.mode === 'city' ? 'Holz (Pappel/Birke)' : 'Holz', finish(pm), fills, ls);
+    }
+    if (streetPlate) {
+      const net = (src, name, mat) => {
+        let m = toPlate(src); if (F) for (let i = 0; i < PN; i++) if (ring[i]) m[i] = 1;
+        const C = components(m, PW, PH, F ? ring : null), minC = Math.round(L.minPieceMM2 / (px * px));
+        for (let i = 0; i < PN; i++) if (m[i]) { const c = C.lab[i]; if (F ? !C.touch[c] && (!L.streetLoose || C.size[c] < minC) : C.size[c] < minC) m[i] = 0; }
+        add(name, mat, 'Holz, dünn (1,5–3 mm)', finish(m));
+      };
+      net(roadCut, 'Straßen', MAT.street);
+      if (L.mainPlate && p.roadClasses.main) net(mainCut, 'Hauptstraßen', MAT.main);
+    }
+    if (L.mode === 'city' && L.framePlate && F) add('Rahmen', MAT.frame, 'Holz, dunkel', finish(Uint8Array.from(ring)));
+  }
+  lap('plates');
+  // title on the top plate's strip, plate numbers in the frame (covered by the next plate)
+  // the title goes onto the uppermost plate that still covers the title strip (without a frame the street plates don't)
+  let top = plates[plates.length - 1];
+  if (p.title && SX) {
+    const t = drawTitle(W, SX, px, p.title), tm = new Uint8Array(PN);
+    for (let r = 0; r < SX; r++) for (let c = 0; c < W; c++) if (t[r * W + c]) tm[(F + H + r) * PW + F + c] = 1;
+    const need = count(tm) * 0.9;
+    for (let i = plates.length - 1; i >= 0; i--) if (count(and(tm, plates[i].m)) >= need) { top = plates[i]; break; }
+    top.fills.text = maskRings(and(tm, top.m), PW, PH, px, { minArea: 0.02, tol: 0.02 });
+  }
+  if (L.mode !== 'gray' && F * px >= 4) plates.forEach((pl, i) => { if (pl === top) return;
+    const t = textMask(String(i + 1), Math.min(F * px * 0.6, 5), px), m = new Uint8Array(PN); blit(m, PW, PH, t.m, t.w, t.h, PW / 2, PH - F / 2);
+    pl.fills.text = [...(pl.fills.text || []), ...maskRings(and(m, pl.m), PW, PH, px, { minArea: 0.01, tol: 0.02 })]; });
+  // ---- cut contours, stats, SVG
+  const out = [];
+  for (let i = 0; i < plates.length; i++) {
+    const pl = plates[i]; prog(`Laser: Konturen Platte ${i + 1}/${plates.length} …`, 0.8 + 0.15 * i / plates.length);
+    pl.cut = cutRings(pl.m); pl.w = plateW; pl.h = plateH;
+    const C = components(pl.m, PW, PH);
+    let eng = 0; for (const rs of Object.values(pl.fills)) for (const r of rs) eng += r.area;
+    let ln = 0; for (const l of Object.values(pl.lines)) ln += linesLength(l);
+    const st = { parts: C.n, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
+    const name = `${String(i + 1).padStart(2, '0')} ${pl.name}`;
+    const svg = plateSVG({ name, w: plateW, h: plateH, cut: pl.cut, fills: pl.fills, lines: pl.lines });
+    // display copy: white sheet, the cut part filled in its material colour, hairlines drawn bold enough to see
+    const view = svg.replace('<title>', `<rect x="-5" y="-5" width="${plateW + 10}" height="${plateH + 10}" fill="#fff"/><path fill="${pl.mat}" fill-opacity=".45" fill-rule="evenodd" d="${ringsToPath(pl.cut)}"/><title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
+    out.push({ name, mat: pl.matName, color: pl.mat, svg, view, stats: st });
+  }
+  lap('vector');
+  // ---- grayscale relief image
+  let png = null;
+  if (L.mode === 'gray') {
+    const cv = new OffscreenCanvas(PW, PH), g = cv.getContext('2d'), img = g.createImageData(PW, PH), d = img.data;
+    const sm = L0.sm, z0 = L0.zmin, z1 = L0.zmax, wv = L.grayWater && p.show.water;
+    for (let r = 0; r < PH; r++) for (let c = 0; c < PW; c++) {
+      let v = 1; const mr = r - F, mc = c - F;
+      if (mr >= 0 && mc >= 0 && mr < H && mc < W) { const i = mr * W + mc; v = L.grayTerrace ? (nlev > 1 ? lev[i] / (nlev - 1) : 1) : (sm[i] - z0) / Math.max(1e-6, z1 - z0); v = Math.pow(Math.min(1, Math.max(0, v)), L.grayGamma || 1); if (wv && water0[i]) v = 0; if (L.grayInvert) v = 1 - v; v = L.grayMin + (1 - L.grayMin) * v; }
+      const o = (r * PW + c) * 4, b = Math.round(255 * v); d[o] = d[o + 1] = d[o + 2] = b; d[o + 3] = 255;
+    }
+    if (top.fills.text) { const tm = new Uint8Array(PN); const t = drawTitle(W, SX, px, p.title); for (let r = 0; r < SX; r++) for (let c = 0; c < W; c++) if (t[r * W + c]) { const o = ((F + H + r) * PW + F + c) * 4; d[o] = d[o + 1] = d[o + 2] = 0; } }
+    g.putImageData(img, 0, 0);
+    png = pngWithDPI(new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer()), px);
+    out[0].svg = plateSVG({ name: out[0].name, w: plateW, h: plateH, cut: plates[0].cut, fills: {}, lines: {} }); out[0].stats.engCM2 = 0;
+  }
+  // ---- stacked preview
+  let pv = `<svg xmlns="http://www.w3.org/2000/svg" width="${plateW.toFixed(1)}mm" height="${plateH.toFixed(1)}mm" viewBox="-2 -2 ${(plateW + 4).toFixed(2)} ${(plateH + 4).toFixed(2)}"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0.35" dy="0.55" stdDeviation="0.45" flood-color="#000" flood-opacity=".45"/></filter></defs>\n`;
+  if (png) pv += `<image href="data:image/png;base64,${b64png(png)}" x="0" y="0" width="${plateW}" height="${plateH}"/>`;
+  else for (const pl of plates) {
+    pv += `<g filter="url(#sh)"><path fill="${pl.mat}" fill-rule="evenodd" d="${ringsToPath(pl.cut)}"/></g>`;
+    for (const [k, rs] of Object.entries(pl.fills)) if (rs.length && k !== 'text' || (k === 'text' && pl === top)) pv += `<path fill="${OVER[k]}" fill-rule="evenodd" d="${ringsToPath(rs)}"/>`;
+    for (const ls of Object.values(pl.lines)) if (ls.length) pv += `<path fill="none" stroke="rgba(55,35,20,.55)" stroke-width="0.15" d="${linesToPath(ls)}"/>`;
+    pv += '\n';
+  }
+  pv += '</svg>';
+  if (png) out[0].view = pv;
+  lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
+  return { plates: out, preview: pv, png, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+}
+function b64png(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
