@@ -190,14 +190,17 @@ export function simplifyRing(a, tol) {
 
 // mask -> rings. grow: offset in mm (kerf/2 > 0 grows the solid), minArea: drop rings smaller than this (mm²)
 export function maskRings(m, W, H, px, o = {}) {
-  let any = false; for (let i = 0; i < m.length; i++) if (m[i]) { any = true; break; }
-  if (!any) return [];
+  // bounding box of the set cells: sparse masks (upper relief levels, small features) only cost their own area
+  let r0 = H, r1 = -1, c0 = W, c1 = -1;
+  for (let r = 0; r < H; r++) { const o0 = r * W; let a = -1, b = -1; for (let c = 0; c < W; c++) if (m[o0 + c]) { if (a < 0) a = c; b = c; } if (a >= 0) { if (r < r0) r0 = r; r1 = r; if (a < c0) c0 = a; if (b > c1) c1 = b; } }
+  if (r1 < 0) return [];
+  const bw = c1 - c0 + 1, bh = r1 - r0 + 1;
   // margin so that a grown contour never reaches the grid border (the padding ring there is "far outside")
-  const M = Math.ceil(Math.max(0, o.grow || 0) / px) + 3, W2 = W + 2 * M, H2 = H + 2 * M, e = new Uint8Array(W2 * H2);
-  for (let r = 0; r < H; r++) e.set(m.subarray(r * W, r * W + W), (r + M) * W2 + M);
+  const M = Math.ceil(Math.max(0, o.grow || 0) / px) + 3, W2 = bw + 2 * M, H2 = bh + 2 * M, e = new Uint8Array(W2 * H2);
+  for (let r = 0; r < bh; r++) e.set(m.subarray((r + r0) * W + c0, (r + r0) * W + c0 + bw), (r + M) * W2 + M);
   let F = sdf(e, W2, H2);
   if (o.smooth !== 0) F = smoothField(F, W2, H2, o.smooth || 1);
-  const rings = contours(F, W2, H2, (o.grow || 0) / px, px, (o.ox || 0) - M, (o.oy || 0) - M);
+  const rings = contours(F, W2, H2, (o.grow || 0) / px, px, (o.ox || 0) + c0 - M, (o.oy || 0) + r0 - M);
   const tol = o.tol ?? 0.03, min = o.minArea ?? 0;
   const out = [];
   for (const r of rings) { if (Math.abs(r.area) < min) continue; const p = simplifyRing(r.p, tol); out.push({ p, area: ringArea(p) }); }

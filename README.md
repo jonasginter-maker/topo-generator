@@ -1,6 +1,6 @@
 # Stufenkarten-Generator
 
-Ort wählen → Gestaltung einstellen → druckfertige Stufenkarte für den 3D-Druck (Bambu Studio / Orca Slicer).
+Ort wählen → Gestaltung einstellen → druckfertige Stufenkarte für den 3D-Druck (Bambu Studio / Orca Slicer) oder als Laser-Platten (Bambu Lab R1, LightBurn).
 
 **Online:** https://jonasginter-maker.github.io/topo-generator/
 
@@ -11,6 +11,14 @@ Ort wählen → Gestaltung einstellen → druckfertige Stufenkarte für den 3D-D
 - Farbpaletten aus Bambu PLA Matte, Anzeige ob 1 AMS reicht
 - Export: 3MF (ein Objekt, ein Teil pro Farbe), STL-Paket, SVG-Ebenen
 - Alle Teile werden auf Wasserdichtheit geprüft
+
+## Laser (ab Version 29)
+Abschnitt **6 Laser**: gestapelte Platten als SVG (Einheit mm), Farbe = Bearbeitungsart.
+- **Stadtkarte in Ebenen** (Prinzip LaserMapMaker), von unten nach oben: Wasser-Basis (Acryl) · Land mit ausgeschnittenem Wasser, Gebäude/Grün graviert · Straßennetz ausgeschnitten, hängt am Rahmen · optional Hauptstraßen · Rahmen mit graviertem Titel
+- **Höhenschichten**: eine Platte je Stufe, Passlinie der nächsten Stufe geritzt, Kartenteile auf der sichtbaren Fläche graviert
+- **Graustufen-Relief**: PNG mit hinterlegter Auflösung für Tiefengravur + Außenkontur
+- Kerf-Ausgleich, Mindeststeg, Passlöcher, Plattennummern im Rahmen, Schnittlänge/Gravurfläche/Material je Platte
+- Farben: Rot = außen schneiden, Lila = innen schneiden, Magenta = ritzen, Schwarz/Blau/Grün/Hellblau/Orange/Weinrot = Flächengravur (Gebäude/Straßen/Grün/Wasser/Schrift/Pin)
 
 ## Druck
 Alle Höhen sind Vielfache von 0,2 mm → Schichthöhe 0,2 mm. In Bambu Studio jedem Teil seinen AMS-Slot zuweisen.
