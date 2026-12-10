@@ -219,6 +219,23 @@ export function linesToPath(lines) {
 }
 export function linesLength(lines) { let s = 0; for (const a of lines) for (let i = 2; i < a.length; i += 2) s += Math.hypot(a[i] - a[i - 2], a[i + 1] - a[i - 1]); return s; }
 
+// holding tabs (microjoints): a closed ring becomes n open pieces with gaps of gap mm, evenly spaced
+export function tabRing(a, n, gap) {
+  const m = a.length / 2, d = new Float64Array(m + 1);
+  for (let i = 1; i <= m; i++) { const j = i % m; d[i] = d[i - 1] + Math.hypot(a[2 * j] - a[2 * i - 2], a[2 * j + 1] - a[2 * i - 1]); }
+  const P = d[m]; if (n < 1 || gap <= 0 || P < n * gap * 4) return [[...a, a[0], a[1]]];
+  const at = t => { t = ((t % P) + P) % P; let lo = 0, hi = m; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (d[md] <= t) lo = md; else hi = md; }
+    const f = (t - d[lo]) / Math.max(1e-12, d[lo + 1] - d[lo]), j = (lo + 1) % m; return [a[2 * lo] + (a[2 * j] - a[2 * lo]) * f, a[2 * lo + 1] + (a[2 * j + 1] - a[2 * lo + 1]) * f]; };
+  const out = [], step = P / n;
+  for (let k = 0; k < n; k++) {
+    const t0 = k * step + gap / 2, t1 = (k + 1) * step - gap / 2, o = [...at(t0)];
+    // vertices strictly between t0 and t1 (walk up to two laps for the wrap-around)
+    for (let i = 0; i < 2 * m; i++) { const t = d[i % m] + (i >= m ? P : 0); if (t > t0 && t < t1) o.push(a[2 * (i % m)], a[2 * (i % m) + 1]); }
+    o.push(...at(t1)); out.push(o);
+  }
+  return out;
+}
+
 // clip a polyline (mm) to a rectangle; returns pieces
 export function clipLine(a, x0, y0, x1, y1) {
   const out = []; let cur = null;
@@ -264,8 +281,10 @@ export function plateSVG(pl) {
   for (const [k, rings] of Object.entries(pl.fills)) if (rings.length) s += g(k, `<path fill="${LCOL[k].c}" fill-rule="evenodd" stroke="none" d="${ringsToPath(rings)}"/>`);
   for (const [k, ls] of Object.entries(pl.lines)) if (ls.length) s += g(k, `<path fill="none" stroke="${LCOL[k].c}" stroke-width="0.1" d="${linesToPath(ls)}"/>`);
   const holes = pl.cut.filter(r => r.area < 0), outer = pl.cut.filter(r => r.area >= 0);
-  if (holes.length) s += g('hole', `<path fill="none" stroke="${LCOL.hole.c}" stroke-width="0.1" d="${ringsToPath(holes)}"/>`);
-  if (outer.length) s += g('cut', `<path fill="none" stroke="${LCOL.cut.c}" stroke-width="0.1" d="${ringsToPath(outer)}"/>`);
+  const hopen = pl.holeOpen || [];
+  if (holes.length || hopen.length) s += g('hole', `<path fill="none" stroke="${LCOL.hole.c}" stroke-width="0.1" d="${ringsToPath(holes)}${linesToPath(hopen)}"/>`);
+  const open = pl.cutOpen || [];
+  if (outer.length || open.length) s += g('cut', `<path fill="none" stroke="${LCOL.cut.c}" stroke-width="0.1" d="${ringsToPath(outer)}${linesToPath(open)}"/>`);
   return s + '</svg>\n';
 }
 

@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=29';
-import { fetchVT } from './vt.js?v=29';
-import { tileCache } from './data.js?v=29';
-import { makeWeserstadion } from './stadium.js?v=29';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall } from './core.js?v=29';
-import { maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=29';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=30';
+import { fetchVT } from './vt.js?v=30';
+import { tileCache } from './data.js?v=30';
+import { makeWeserstadion } from './stadium.js?v=30';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall } from './core.js?v=30';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=30';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -376,7 +376,16 @@ async function buildLaser(p) {
   lap('raster');
   // water: no specks, no land slivers between water bodies (they would break out of the plate)
   let water = cleanSmall(water0, W, H, Math.max(2, Math.round(1.5 / (px * px))));
-  if (L.waterCut) { const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1; const lo = openR(land, W, H, mm(Math.max(0.3, L.stegMM / 2))); for (let i = 0; i < N; i++) water[i] = lo[i] ? 0 : 1; }
+  let islands = 0;
+  if (L.waterCut) {
+    const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
+    const lo = openR(land, W, H, mm(Math.max(0.3, L.stegMM / 2))); for (let i = 0; i < N; i++) water[i] = lo[i] ? 0 : 1;
+    // islands = land pieces that do not reach the map edge (the edge joins the frame); crumbs below the minimum become water
+    const edge = new Uint8Array(N); for (let c = 0; c < W; c++) { edge[c] = 1; edge[(H - 1) * W + c] = 1; } for (let r = 0; r < H; r++) { edge[r * W] = 1; edge[r * W + W - 1] = 1; }
+    const C = components(lo, W, H, edge), minI = Math.round(L.islandMinMM2 / (px * px)), drop = new Uint8Array(C.n);
+    for (let c = 0; c < C.n; c++) if (!C.touch[c]) { if (C.size[c] < minI) drop[c] = 1; else islands++; }
+    for (let i = 0; i < N; i++) if (lo[i] && drop[C.lab[i]]) water[i] = 1;
+  }
   // ---- levels
   let lev = new Int32Array(N), nlev = 1, L0 = null;
   if (L.mode !== 'city') {
@@ -471,17 +480,33 @@ async function buildLaser(p) {
   if (L.mode !== 'gray' && F * px >= 4) plates.forEach((pl, i) => { if (pl === top) return;
     const t = textMask(String(i + 1), Math.min(F * px * 0.6, 5), px), m = new Uint8Array(PN); blit(m, PW, PH, t.m, t.w, t.h, PW / 2, PH - F / 2);
     pl.fills.text = [...(pl.fills.text || []), ...maskRings(and(m, pl.m), PW, PH, px, { minArea: 0.01, tol: 0.02 })]; });
-  // ---- cut contours, stats, SVG
+  // ---- cut contours; loose pieces (every outer ring except the plate itself) get holding tabs
+  for (let i = 0; i < plates.length; i++) {
+    const pl = plates[i]; prog(`Laser: Konturen Platte ${i + 1}/${plates.length} …`, 0.8 + 0.1 * i / plates.length);
+    pl.cut = cutRings(pl.m);
+    let big = -1, ba = 0; pl.cut.forEach((r, j) => { if (r.area > ba) { ba = r.area; big = j; } });
+    pl.loose = pl.cut.filter((r, j) => r.area > 0 && j !== big);
+  }
+  // outline of the loose islands scored on the water base: glue them exactly onto it, the line ends up underneath
+  if (L.islandGuide && plates.length > 1 && plates[0].name === 'Wasser-Basis' && plates[1].loose.length)
+    plates[0].lines.score = [...(plates[0].lines.score || []), ...plates[1].loose.map(r => [...r.p, r.p[0], r.p[1]])];
   const out = [];
   for (let i = 0; i < plates.length; i++) {
-    const pl = plates[i]; prog(`Laser: Konturen Platte ${i + 1}/${plates.length} …`, 0.8 + 0.15 * i / plates.length);
-    pl.cut = cutRings(pl.m); pl.w = plateW; pl.h = plateH;
+    const pl = plates[i]; pl.w = plateW; pl.h = plateH;
     const C = components(pl.m, PW, PH);
+    let cutSvg = pl.cut, cutOpen = [], holeOpen = [], tabs = 0;
+    if (L.tabs && pl.loose.length) {
+      // the loose piece hangs on the waste around it – so the hole containing it must hold too, else both fall out together
+      const holeOf = r => pl.cut.filter(h => h.area < 0 && inRing(h.p, r.p[0], r.p[1]) && -h.area > r.area).sort((x, y) => x.area - y.area).pop();
+      const tabbed = new Set(pl.loose); for (const r of pl.loose) { const h = holeOf(r); if (h) tabbed.add(h); }
+      cutSvg = pl.cut.filter(r => !tabbed.has(r));
+      for (const r of tabbed) { const P = ringLength(r.p), n = P < 40 ? 2 : P < 150 ? 3 : 4; (r.area < 0 ? holeOpen : cutOpen).push(...tabRing(r.p, n, L.tabMM)); tabs += n; }
+    }
     let eng = 0; for (const rs of Object.values(pl.fills)) for (const r of rs) eng += r.area;
     let ln = 0; for (const l of Object.values(pl.lines)) ln += linesLength(l);
-    const st = { parts: C.n, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
+    const st = { parts: C.n, loose: pl.loose.length, tabs, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
     const name = `${String(i + 1).padStart(2, '0')} ${pl.name}`;
-    const svg = plateSVG({ name, w: plateW, h: plateH, cut: pl.cut, fills: pl.fills, lines: pl.lines });
+    const svg = plateSVG({ name, w: plateW, h: plateH, cut: cutSvg, cutOpen, holeOpen, fills: pl.fills, lines: pl.lines });
     // display copy: white sheet, the cut part filled in its material colour, hairlines drawn bold enough to see
     const view = svg.replace('<title>', `<rect x="-5" y="-5" width="${plateW + 10}" height="${plateH + 10}" fill="#fff"/><path fill="${pl.mat}" fill-opacity=".45" fill-rule="evenodd" d="${ringsToPath(pl.cut)}"/><title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
     out.push({ name, mat: pl.matName, color: pl.mat, svg, view, stats: st });
@@ -514,6 +539,7 @@ async function buildLaser(p) {
   pv += '</svg>';
   if (png) out[0].view = pv;
   lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
-  return { plates: out, preview: pv, png, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+  return { plates: out, preview: pv, png, islands, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
 }
+function inRing(a, x, y) { let c = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > y) !== (yj > y) && x < (a[j] - a[i]) * (y - yi) / (yj - yi) + a[i]) c = !c; } return c; }
 function b64png(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }

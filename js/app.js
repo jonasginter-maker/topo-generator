@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=29';
-import { geocode } from './data.js?v=29';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=29';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=30';
+import { geocode } from './data.js?v=30';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=30';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +46,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=29', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=30', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -541,7 +541,7 @@ try {
 } catch {}
 
 // ---------------------------------------------------------------- LASER
-const LSL = { l_size: v => v + ' mm', l_frame: v => +v ? v + ' mm' : 'ohne', l_thick: v => fmt(v) + ' mm', l_kerf: v => fmt(v, 2) + ' mm', l_steg: v => fmt(v) + ' mm', l_detail: v => fmt(v, 2) + ' mm', l_minpiece: v => v + ' mm²', l_ggamma: v => fmt(v), l_gmin: v => Math.round(v * 100) + ' %' };
+const LSL = { l_size: v => v + ' mm', l_frame: v => +v ? v + ' mm' : 'ohne', l_thick: v => fmt(v) + ' mm', l_kerf: v => fmt(v, 2) + ' mm', l_steg: v => fmt(v) + ' mm', l_detail: v => fmt(v, 2) + ' mm', l_minpiece: v => v + ' mm²', l_ggamma: v => fmt(v), l_island: v => +v ? v + ' mm²' : 'alle behalten', l_tab: v => fmt(v, 2) + ' mm', l_gmin: v => Math.round(v * 100) + ' %' };
 for (const [id, f] of Object.entries(LSL)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 let lpending = false, ltimer = null; st.lseq = 0; st.laser = null;
 const lbed = () => $('l_bed').value === 'custom' ? [+$('l_bw').value || 600, +$('l_bh').value || 300] : $('l_bed').value.split('x').map(Number);
@@ -557,7 +557,7 @@ function laserUI() {
   const mw = a >= 1 ? L : L * a, mh = mw / a, pw = mw + 2 * f, ph = mh + 2 * f + strip, bed = lbed(), ok = fitsBed(pw, ph, bed);
   $('l_sizenote').innerHTML = `Platte ${fmt(pw, 0)} × ${fmt(ph, 0)} mm` + (strip ? ` (inkl. Titelleiste ${strip} mm)` : '') + ' · ' + (ok ? `<span class="ok">passt auf ${bed[0]} × ${bed[1]} mm, ${perSheet(pw, ph, bed)} je Bogen</span>` : `<b class="bad">größer als die Arbeitsfläche ${bed[0]} × ${bed[1]} mm – Kartengröße oder Rahmen verkleinern</b>`);
 }
-const LIDS = ['l_mode', 'l_bed', 'l_bw', 'l_bh', 'l_size', 'l_frame', 'l_thick', 'l_kerf', 'l_steg', 'l_detail', 'l_water', 'l_street', 'l_main', 'l_loose', 'l_minpiece', 'l_frameplate', 'l_guides', 'l_road', 'l_bld', 'l_green', 'l_rail', 'l_holes', 'l_gterr', 'l_gwater', 'l_ginv', 'l_ggamma', 'l_gmin'];
+const LIDS = ['l_island', 'l_tabs', 'l_tab', 'l_iguide', 'l_mode', 'l_bed', 'l_bw', 'l_bh', 'l_size', 'l_frame', 'l_thick', 'l_kerf', 'l_steg', 'l_detail', 'l_water', 'l_street', 'l_main', 'l_loose', 'l_minpiece', 'l_frameplate', 'l_guides', 'l_road', 'l_bld', 'l_green', 'l_rail', 'l_holes', 'l_gterr', 'l_gwater', 'l_ginv', 'l_ggamma', 'l_gmin'];
 LIDS.forEach(id => { $(id).addEventListener('input', laserUI); $(id).addEventListener('change', () => { laserUI(); laserStale(); }); });
 ['title_on', 'title_h', 'fmt'].forEach(id => $(id).addEventListener('input', laserUI));
 // geometry / map-part settings shared with the 3D print also refresh existing laser plates
@@ -571,7 +571,7 @@ function laserParams() {
   p.laser = { mode: $('l_mode').value, sizeMM: +$('l_size').value, frameMM: +$('l_frame').value, thickMM: +$('l_thick').value, kerfMM: +$('l_kerf').value, stegMM: +$('l_steg').value, detailMM: +$('l_detail').value,
     waterCut: $('l_water').checked && $('sh_water').checked, streetPlate: $('l_street').checked, mainPlate: $('l_main').checked, streetLoose: $('l_loose').checked, minPieceMM2: +$('l_minpiece').value,
     framePlate: $('l_frameplate').checked, guides: $('l_guides').checked, roadEngrave: $('l_road').value, bldEngrave: $('l_bld').checked, greenEngrave: $('l_green').checked, railScore: $('l_rail').checked,
-    holes: $('l_holes').checked, holeMM: 3, grayTerrace: $('l_gterr').checked, grayWater: $('l_gwater').checked, grayInvert: $('l_ginv').checked, grayGamma: +$('l_ggamma').value, grayMin: +$('l_gmin').value };
+    holes: $('l_holes').checked, holeMM: 3, islandMinMM2: +$('l_island').value, tabs: $('l_tabs').checked, tabMM: +$('l_tab').value, islandGuide: $('l_iguide').checked, grayTerrace: $('l_gterr').checked, grayWater: $('l_gwater').checked, grayInvert: $('l_ginv').checked, grayGamma: +$('l_ggamma').value, grayMin: +$('l_gmin').value };
   return p;
 }
 function laserCalc() {
@@ -599,10 +599,10 @@ function laserShow(m) {
   m.plates.forEach(pl => tb(url(pl.view), pl.name, `${pl.mat} · Schnitt ${fmt(pl.stats.cutM)} m · ${pl.stats.parts} Teil${pl.stats.parts === 1 ? '' : 'e'}`));
   // stats
   const bed = lbed(), ok = fitsBed(m.plateW, m.plateH, bed), ps = perSheet(m.plateW, m.plateH, bed);
-  let cut = 0, eng = 0, line = 0, loose = 0; for (const pl of m.plates) { cut += pl.stats.cutM; eng += pl.stats.engCM2; line += pl.stats.lineM; loose += Math.max(0, pl.stats.parts - 1); }
+  let cut = 0, eng = 0, line = 0, loose = 0; for (const pl of m.plates) { cut += pl.stats.cutM; eng += pl.stats.engCM2; line += pl.stats.lineM; loose += pl.stats.loose; }
   const rows = [['Platten', String(m.plates.length)], ['Plattengröße', `${fmt(m.plateW, 0)} × ${fmt(m.plateH, 0)} mm`], ['Arbeitsfläche', ok ? `<b class="ok">passt (${ps} je Bogen ${bed[0]} × ${bed[1]})</b>` : `<b class="bad">zu groß für ${bed[0]} × ${bed[1]} mm</b>`],
     ['Maßstab', '1:' + Math.round(m.scale).toLocaleString('de-DE')], ['Material gesamt', `${fmt(m.plates.length * m.plateW * m.plateH / 1e6, 2)} m² (${Math.ceil(m.plates.length / Math.max(1, ps))} ${Math.ceil(m.plates.length / Math.max(1, ps)) === 1 ? "Bogen" : "Bögen"})`],
-    ['Schnittlänge', fmt(cut) + ' m'], ['Gravurfläche', fmt(eng, 0) + ' cm²'], ...(line ? [['Ritzlinien', fmt(line) + ' m']] : []), ['Lose Teile', loose ? `${loose.toLocaleString('de-DE')} (werden aufgeklebt)` : 'keine'],
+    ['Schnittlänge', fmt(cut) + ' m'], ['Gravurfläche', fmt(eng, 0) + ' cm²'], ...(line ? [['Ritzlinien', fmt(line) + ' m']] : []), ['Lose Teile', loose ? `${loose.toLocaleString('de-DE')} (werden aufgeklebt)` : 'keine'], ...(L.waterCut && L.mode !== 'gray' ? [['Inseln', m.islands ? `${m.islands} (lose, ${L.islandGuide ? 'Umriss auf Wasser-Basis geritzt' : 'ohne Passlinie'})` : 'keine']] : []), ...(L.tabs ? [['Haltestege', (() => { let t = 0; for (const pl of m.plates) t += pl.stats.tabs; return t ? `${t} à ${fmt(L.tabMM, 2)} mm` : 'keine nötig'; })()]] : []),
     ...(m.nlev > 1 && L.mode !== 'gray' ? [['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m in ${m.nlev} Stufen`]] : []), ['Auflösung', fmt(m.px, 2) + ' mm' + (m.px > L.detailMM + 1e-6 ? ' (für die Größe vergröbert)' : '')]];
   $('l_stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
   $('l_note').className = 'note'; $('l_note').textContent = L.mode === 'city' && !L.streetPlate && L.roadEngrave === 'off' ? 'Hinweis: Straßen sind weder Platte noch Gravur.' : '';
@@ -611,9 +611,9 @@ function laserShow(m) {
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 29)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 30)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
-    : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.holes ? 'Passlöcher Ø 3 mm in den Rahmenecken: beim Verleimen Holzstifte durchstecken.\n' : ''}\n`) +
+    : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${L.holes ? 'Passlöcher Ø 3 mm in den Rahmenecken: beim Verleimen Holzstifte durchstecken.\n' : ''}\n`) +
     `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
 }
 const fileSafe = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
