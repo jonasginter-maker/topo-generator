@@ -268,6 +268,7 @@ export const LCOL = {
   road: { c: '#0000FF', name: 'Gravur Fläche: Straßen' },
   roadline: { c: '#0080FF', name: 'Linie ritzen: Straßen (Mittellinie)' },
   green: { c: '#00A000', name: 'Gravur Fläche: Grün (Wald, Parks)' },
+  greenline: { c: '#00C060', name: 'Linie ritzen: Wald & Parks (Schraffur)' },
   water: { c: '#00B0F0', name: 'Gravur Fläche: Wasser' },
   text: { c: '#FF8000', name: 'Gravur Fläche: Schrift' },
   pin: { c: '#C00060', name: 'Gravur Fläche: Pin' },

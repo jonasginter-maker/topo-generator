@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=32';
-import { fetchVT } from './vt.js?v=32';
-import { tileCache } from './data.js?v=32';
-import { makeWeserstadion } from './stadium.js?v=32';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall } from './core.js?v=32';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=32';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=33';
+import { fetchVT } from './vt.js?v=33';
+import { tileCache } from './data.js?v=33';
+import { makeWeserstadion } from './stadium.js?v=33';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=33';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=33';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -26,7 +26,7 @@ self.onmessage = async e => {
     if (m.type === 'cache-clear') { await clearCache(); post('cache-cleared', {}); return; }
     if (m.type === 'laser') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
-      const r = await buildLaser(m.p); post('laser', { ...r, seq: m.seq }, r.png ? [r.png.buffer] : []); return;
+      const r = await buildLaser(m.p); const tr = r.png ? [r.png.buffer] : []; for (const g of r.mesh3d) tr.push(g.pos.buffer, g.idx.buffer); post('laser', { ...r, seq: m.seq }, tr); return;
     }
     if (m.type === 'minor') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
@@ -323,7 +323,8 @@ const LROAD = { motorway: 1.6, trunk: 1.5, primary: 1.35, secondary: 1.1, tertia
 const PLATE_CLS = { main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', 'minor'] };
 const MAT = { water: '#5d8fb8', street: '#ead7b5', main: '#f5ead2', frame: '#7d5d40', gray: '#c9a77f' };
 const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
-const OVER = { bld: 'rgba(55,35,20,.78)', road: 'rgba(55,35,20,.45)', green: 'rgba(60,85,35,.55)', water: 'rgba(40,90,140,.6)', text: 'rgba(40,25,15,.85)', pin: 'rgba(150,20,40,.85)' };
+// preview tones = what the laser burns: dark for deep fills, lighter for shallow ones (no green on wood)
+const OVER = { bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
 
 function canvasMask(W, H, draw) {
   const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
@@ -421,6 +422,7 @@ async function buildLaser(p) {
   const finish = m => { if (holes) for (let i = 0; i < PN; i++) if (holes[i]) m[i] = 0; return m; };
   const and = (x, y) => { const o = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) o[i] = x[i] && y[i] ? 1 : 0; return o; };
   const minus = (x, ...ys) => { const o = Uint8Array.from(x); for (const y of ys) if (y) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 0; return o; };
+  const or = (...ms) => { const a = ms.filter(Boolean); if (!a.length) return null; const o = Uint8Array.from(a[0]); for (const y of a.slice(1)) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 1; return o; };
   const count = m => { let n = 0; for (let i = 0; i < m.length; i++) n += m[i]; return n; };
   const cutRings = m => maskRings(m, PW, PH, px, { grow: L.kerfMM / 2, minArea: 0.2, tol: 0.035, smooth: 2 });
   const fillRings = m => maskRings(m, W, H, px, { ox: F, oy: F, minArea: 0.03, tol: 0.03 });
@@ -463,15 +465,33 @@ async function buildLaser(p) {
       const fills = {}, ls = {};
       // with a street plate the plate covers its own classes; the smaller streets are engraved on the land underneath
       const roadF = L.roadEngrave === 'fill' ? minus(and(roadEng, zone), streetPlate ? roadCut : null) : null;
-      if (L.bldEngrave) fills.bld = fillRings(minus(and(bld, zone), roadF, water2));
-      if (roadF) fills.road = fillRings(minus(roadF, water2));
-      if (L.greenEngrave) fills.green = fillRings(minus(and(green, zone), roadF, bld, water2));
-      if (!L.waterCut && p.show.water) fills.water = fillRings(minus(and(water, zone), roadF));
-      if (pin) fills.pin = fillRings(and(pin, zone));
+      const mB = L.bldEngrave ? minus(and(bld, zone), roadF, water2) : null, mR = roadF ? minus(roadF, water2) : null;
+      const gz = L.greenEngrave ? minus(and(green, zone), roadF, bld, water2) : null, hatch = L.greenStyle === 'hatch';
+      const mG = gz && !hatch ? gz : null, mW = !L.waterCut && p.show.water ? minus(and(water, zone), roadF) : null, mP = pin ? and(pin, zone) : null;
+      if (mB) fills.bld = fillRings(mB);
+      if (mR) fills.road = fillRings(mR);
+      if (mG) fills.green = fillRings(mG);
+      if (mW) fills.water = fillRings(mW);
+      if (mP) fills.pin = fillRings(mP);
+      let mH = null;
+      if (gz && hatch) {
+        // forest/parks as scored hatching: 45° lines, spacing hatchMM, clipped to the green area
+        const sp = L.hatchMM, st2 = px / 2, ls2 = [], D = (W + H) * px;
+        for (let t = sp / 2; t < D; t += sp) { let cur = null;
+          for (let u = 0; u <= t; u += st2) { const x = u, y = t - u, c = Math.floor(x / px), r = Math.floor(y / px), inside = c < W && r < H && gz[r * W + c];
+            if (inside) { if (!cur) cur = [x + F * px, y + F * px]; else cur.length = 2, cur.push(x + F * px, y + F * px); }
+            else if (cur) { if (cur.length >= 4 && Math.hypot(cur[2] - cur[0], cur[3] - cur[1]) > 0.3) ls2.push(cur); cur = null; } }
+          if (cur && cur.length >= 4) ls2.push(cur); }
+        ls.greenline = ls2;
+        mH = new Uint8Array(N); const lw = Math.max(px, 0.25), k2 = Math.SQRT1_2;
+        for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const i = r * W + c; if (gz[i] && (((c + r) * px * k2) % (sp * k2)) < lw) mH[i] = 1; }
+      }
+      const eng = { deep: or(mB, mP), light: or(mR, mG, mW, mH) };
       if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
       ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
       if (roadL[k].length) ls.roadline = roadL[k];
       add(L.mode === 'city' ? 'Land' : `Stufe ${k + 1} von ${nlev}`, woodTone(k, nlev), L.mode === 'city' ? 'Holz (Pappel/Birke)' : 'Holz', finish(pm), fills, ls);
+      plates[plates.length - 1].eng = eng;
     }
     if (streetPlate) {
       const net = (src, name, mat) => {
@@ -496,7 +516,8 @@ async function buildLaser(p) {
     for (let r = 0; r < SX; r++) for (let c = 0; c < W; c++) if (t[r * W + c]) tm[(F + H + r) * PW + F + c] = 1;
     const need = count(tm) * 0.9;
     for (let i = plates.length - 1; i >= 0; i--) if (count(and(tm, plates[i].m)) >= need) { top = plates[i]; break; }
-    top.fills.text = maskRings(and(tm, top.m), PW, PH, px, { minArea: 0.02, tol: 0.02 });
+    top.engText = and(tm, top.m);
+    top.fills.text = maskRings(top.engText, PW, PH, px, { minArea: 0.02, tol: 0.02 });
   }
   if (L.mode !== 'gray' && F * px >= 4) plates.forEach((pl, i) => { if (pl === top) return;
     const t = textMask(String(i + 1), Math.min(F * px * 0.6, 5), px), m = new Uint8Array(PN); blit(m, PW, PH, t.m, t.w, t.h, PW / 2, PH - F / 2);
@@ -548,6 +569,37 @@ async function buildLaser(p) {
     png = pngWithDPI(new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer()), px);
     out[0].svg = plateSVG({ name: out[0].name, w: plateW, h: plateH, cut: plates[0].cut, fills: {}, lines: {} }); out[0].stats.engCM2 = 0;
   }
+  // ---- 3D model of the stack for the viewer: plates in material thickness, engravings as dark pockets (preview resolution)
+  prog('Laser: 3D-Vorschau …', 0.97);
+  const mesh3d = [];
+  {
+    const f3 = Math.max(1, Math.ceil(Math.max(PW, PH) / 900)), w3 = Math.ceil(PW / f3), h3 = Math.ceil(PH / f3), ZU = 0.05, tU = Math.max(1, Math.round(L.thickMM / ZU)), eU = Math.min(tU - 1, Math.round(0.35 / ZU));
+    const down = (m, ox, oy, mw, mh, thr) => { const o = new Uint8Array(w3 * h3);
+      for (let r = 0; r < h3; r++) for (let c = 0; c < w3; c++) { let n = 0, t = 0;
+        for (let y = r * f3; y < Math.min(PH, (r + 1) * f3); y++) for (let x = c * f3; x < Math.min(PW, (c + 1) * f3); x++) { t++; const mx = x - ox, my = y - oy; if (mx >= 0 && my >= 0 && mx < mw && my < mh && m[my * mw + mx]) n++; }
+        o[r * w3 + c] = t && n / t >= thr ? 1 : 0; }
+      return o; };
+    if (L.mode === 'gray') {
+      // relief: quantised depth, exaggerated to 2 mm so the shape is readable
+      const sm = L0.sm, z0 = L0.zmin, z1 = L0.zmax, B = new Int32Array(w3 * h3), T = new Int32Array(w3 * h3), D = Math.round(2 / ZU);
+      for (let r = 0; r < h3; r++) for (let c = 0; c < w3; c++) { const i = r * w3 + c, mr = Math.min(H - 1, Math.floor(r * f3 + f3 / 2) - F), mc = Math.min(W - 1, Math.floor(c * f3 + f3 / 2) - F);
+        let v = 1; if (mr >= 0 && mc >= 0 && mr < H && mc < W) { const j = mr * W + mc; v = L.grayTerrace ? (nlev > 1 ? lev[j] / (nlev - 1) : 1) : (sm[j] - z0) / Math.max(1e-6, z1 - z0); v = Math.pow(Math.min(1, Math.max(0, v)), L.grayGamma || 1); if (L.grayWater && p.show.water && water0[j]) v = 0; if (L.grayInvert) v = 1 - v; v = L.grayMin + (1 - L.grayMin) * v; v = Math.round(v * 24) / 24; }
+        T[i] = tU + Math.round(D * v); }
+      const g = columnMesh(B, T, w3, h3, px * f3, ZU, true); mesh3d.push({ pos: g.pos, idx: g.idx, color: MAT.gray });
+    } else plates.forEach((pl, k) => {
+      const m3 = down(pl.m, 0, 0, PW, PH, 0.5), dp = pl.eng && pl.eng.deep ? down(pl.eng.deep, F, F, W, H, 0.3) : null, lt = pl.eng && pl.eng.light ? down(pl.eng.light, F, F, W, H, 0.3) : null, tx = pl.engText ? down(pl.engText, 0, 0, PW, PH, 0.3) : null;
+      const n3 = w3 * h3, B = new Int32Array(n3), T = new Int32Array(n3), Bd = new Int32Array(n3), Td = new Int32Array(n3), Bl = new Int32Array(n3), Tl = new Int32Array(n3);
+      let nd = 0, nl = 0;
+      for (let i = 0; i < n3; i++) { if (!m3[i]) continue; const b = k * tU, t = (k + 1) * tU; B[i] = b;
+        if ((dp && dp[i]) || (tx && tx[i])) { T[i] = t - eU; Bd[i] = t - eU; Td[i] = t - eU + 1; nd++; }
+        else if (lt && lt[i]) { T[i] = t - (eU >> 1); Bl[i] = t - (eU >> 1); Tl[i] = t - (eU >> 1) + 1; nl++; }
+        else T[i] = t; }
+      const g = columnMesh(B, T, w3, h3, px * f3, ZU, false); mesh3d.push({ pos: g.pos, idx: g.idx, color: pl.mat });
+      if (nd) { const e = columnMesh(Bd, Td, w3, h3, px * f3, ZU, false); mesh3d.push({ pos: e.pos, idx: e.idx, color: '#3b2716' }); }
+      if (nl) { const e = columnMesh(Bl, Tl, w3, h3, px * f3, ZU, false); mesh3d.push({ pos: e.pos, idx: e.idx, color: '#7a5a3a' }); }
+    });
+    for (const g of mesh3d) { g.w = w3 * px * f3; g.h = h3 * px * f3; }
+  }
   // ---- stacked preview
   let pv = `<svg xmlns="http://www.w3.org/2000/svg" width="${plateW.toFixed(1)}mm" height="${plateH.toFixed(1)}mm" viewBox="-2 -2 ${(plateW + 4).toFixed(2)} ${(plateH + 4).toFixed(2)}"><defs><filter id="sh" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0.35" dy="0.55" stdDeviation="0.45" flood-color="#000" flood-opacity=".45"/></filter></defs>\n`;
   if (png) pv += `<image href="data:image/png;base64,${b64png(png)}" x="0" y="0" width="${plateW}" height="${plateH}"/>`;
@@ -560,7 +612,7 @@ async function buildLaser(p) {
   pv += '</svg>';
   if (png) out[0].view = pv;
   lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
-  return { plates: out, preview: pv, png, islands, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+  return { plates: out, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
 }
 function inRing(a, x, y) { let c = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > y) !== (yj > y) && x < (a[j] - a[i]) * (y - yi) / (yj - yi) + a[i]) c = !c; } return c; }
 function b64png(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
