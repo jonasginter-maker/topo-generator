@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=46';
-import { geocode } from './data.js?v=46';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=46';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=47';
+import { geocode } from './data.js?v=47';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=47';
+import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=47';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -46,7 +47,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=46', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=47', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -317,7 +318,7 @@ worker.onmessage = e => {
   else if (m.type === 'cache-cleared') status('Kartendaten-Speicher geleert.');
   else if (m.type === 'laser') { st.busy = false; hideProg(); if (m.seq === st.lseq) laserShow(m); if (pending) { pending = false; rebuild(); } if (lpending) { lpending = false; laserCalc(); } }
   else if (m.type === 'loaded') {
-    if (m.src === 'vt') st.minorLoaded = true;
+    if (m.src === 'vt') st.minorLoaded = true; st.dataSrc = m.src;
     st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; $('l_calc').disabled = false; laserReset(); tileNote(); saveLast();
     status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60 && !st.hasDefaults) {
@@ -485,7 +486,7 @@ const tileName = t => String.fromCharCode(65 + t.iy) + (t.ix + 1);   // A1 = top
 const slug = () => ($('q').value.trim() || 'stufenkarte').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'stufenkarte';
 function readme(gs) {
   const p = params();
-  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${fmt(st.built.totW, 0)} × ${fmt(st.built.totH, 0)} mm${st.built.tiles.length > 1 ? ` in ${st.built.nx} × ${st.built.ny} Kacheln (A1 = oben links, Buchstabe = Zeile, Zahl = Spalte)` : ''} · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+  return `Stufenkarte – erzeugt mit dem Stufenkarten-Generator\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Kantenlänge ${$('side').value} km\nModell: ${fmt(st.built.totW, 0)} × ${fmt(st.built.totH, 0)} mm${st.built.tiles.length > 1 ? ` in ${st.built.nx} × ${st.built.ny} Kacheln (A1 = oben links, Buchstabe = Zeile, Zahl = Spalte)` : ''} · ${st.built.nlev} Stufen à ${p.stepMM} mm · Sockel ${p.baseMM} mm · Einlegetiefe ${p.inlayMM} mm\nPalette: ${palName || 'eigene'}\n\nTeile / AMS-Slots:\n${gs.map(g => '  ' + g.name + '  ' + g.hex).join('\n')}\n\nBambu Studio / Orca: AMS mit den Spulen in genau dieser Slot-Reihenfolge bestücken und synchronisieren, dann die 3MF öffnen – die Teile sind den Slots schon zugeordnet.\nSTL-Paket (Alternative): alle STL gleichzeitig importieren → "als ein Objekt mit mehreren Teilen laden" = Ja → jedem Teil den Slot zuweisen.\nSchichthöhe 0,2 mm (alle Höhen sind Vielfache von 0,2 mm, sofern Sockel/Stufe/Einlage so gewählt).\n\nQuellenangabe: Button „Quellen-Label“ im Export (lasern oder auf 62-mm-Etikett drucken und auf die Unterseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
 }
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 async function busyDo(label, fn) { showProg(label, null); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (e) { status('Export-Fehler: ' + e.message); } hideProg(); }
@@ -652,13 +653,51 @@ function laserTime(cutM, rings, lineM, engCM2) {
   const t = tCut + tScore + tEng + tMove, mm = x => Math.round(x / 60);
   return `<b>ca. ${mm(t)} min</b> <span class="note" style="margin:0">(Schnitt ${mm(tCut)}, Gravur ${mm(tEng)}, Ritzen ${mm(tScore)}, Anfahren ${mm(tMove)} min)</span>`;
 }
+// ---------------------------------------------------------------- source label (ODbL etc.): separate small label to laser or print, not engraved on the map
+function labelLines() {
+  const usesDEM = uMode() === 'print' || $('l_mode').value !== 'city';
+  const t = $('title_on').checked && $('title_t').value.trim() ? $('title_t').value.trim() : '';
+  const head = [t, `${st.lat.toFixed(4).replace('.', ',')}° N · ${st.lon.toFixed(4).replace('.', ',')}° E`].filter(Boolean).join(' · ');
+  return [
+    { t: head, b: true },
+    { t: 'Kartendaten © OpenStreetMap-Mitwirkende,' }, { t: 'verfügbar unter der Open Database License (ODbL),' }, { t: 'openstreetmap.org/copyright' },
+    ...(st.dataSrc === 'osm' ? [] : [{ t: 'Kartenkacheln: OpenFreeMap · © OpenMapTiles (openmaptiles.org)' }]),
+    ...(usesDEM ? [{ t: 'Höhendaten: Mapzen Terrain Tiles · enthält Copernicus-Daten' }, { t: '(EU-DEM), finanziert von der Europäischen Union ·' }, { t: 'SRTM/GMTED2010: U.S. Geological Survey' }] : []),
+  ];
+}
+// draws the label at mmPerPx into a canvas: black text on white, auto-fitted to the label width
+function labelCanvas(wMM, hMM, mmPerPx) {
+  const W = Math.round(wMM / mmPerPx), H = Math.round(hMM / mmPerPx), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), L = labelLines(), pad = 2 / mmPerPx, font = (b, s) => `${b ? 700 : 400} ${s}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000'; g.textBaseline = 'top';
+  let size = (H - 2 * pad) / (L.length * 1.32);
+  for (const l of L) { g.font = font(l.b, size); const w = g.measureText(l.t).width; if (w > W - 2 * pad) size *= (W - 2 * pad) / w; }
+  let y = pad + ((H - 2 * pad) - L.length * size * 1.32) / 2;
+  for (const l of L) { g.font = font(l.b, size); g.fillText(l.t, pad, y); y += size * 1.32; }
+  return { cv, g, W, H };
+}
+const LABEL = { w: 62, get h() { return Math.max(16, Math.round(labelLines().length * 3.3 + 4)); } };   // height follows the number of lines
+function labelSVG() {
+  const px = 0.04, LH = LABEL.h, { g, W, H } = labelCanvas(LABEL.w, LH, px), d = g.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) m[i] = d[i * 4] < 128 ? 1 : 0;
+  const text = maskRings(m, W, H, px, { minArea: 0.002, tol: 0.01 });
+  const rect = [{ p: [0, 0, LABEL.w, 0, LABEL.w, LH, 0, LH], area: LABEL.w * LH }];
+  return plateSVG({ name: 'Quellen-Label', w: LABEL.w, h: LH, cut: rect, fills: { text }, lines: {} });
+}
+async function labelPNG() {
+  const mmpx = 25.4 / 300, { cv } = labelCanvas(LABEL.w, LABEL.h, mmpx);
+  const b = await new Promise(r => cv.toBlob(r, 'image/png'));
+  return pngWithDPI(new Uint8Array(await b.arrayBuffer()), mmpx);
+}
+for (const id of ['lbl_svg', 'lbl_svg2']) $(id).onclick = () => save(new Blob([labelSVG()], { type: 'image/svg+xml' }), slug() + '_quellen-label.svg');
+for (const id of ['lbl_png', 'lbl_png2']) $(id).onclick = async () => save(new Blob([await labelPNG()], { type: 'image/png' }), slug() + '_quellen-label_62mm.png');
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00C060', 'Linie ritzen – Wald & Parks (Schraffur)'], ['#606060', 'Gravur Fläche – Start- und Landebahnen'], ['#A05000', 'Gravur Fläche – Vorfeld & Rollwege (leicht)'], ['#C080FF', 'Linie ritzen – Sportplätze & Stadien'], ['#FFB000', 'Linie ritzen – Fahrbahnmarkierung & Brückenköpfe (Straßenplatte)'], ['#808000', 'Linie ritzen – Straßen-Randkontur (Straßenplatte)'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 46)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 47)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
     : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${L.holes ? 'Passlöcher Ø 3 mm in den Rahmenecken aller Platten außer der obersten: beim Verleimen Holzstifte einstecken (Länge höchstens Gesamthöhe minus oberste Platte), die oberste Platte deckt sie ab.\n' : ''}\n`) +
-    `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: AWS Terrain Tiles (Mapzen u. a.)\n`;
+    `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nQuellenangabe: quellen-label.svg (zusätzlich lasern oder drucken und auf die Rückseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
 }
 const fileSafe = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 $('l_zip').onclick = () => busyDo('Packe Laser-Paket …', async () => {
@@ -666,6 +705,7 @@ $('l_zip').onclick = () => busyDo('Packe Laser-Paket …', async () => {
   const m = st.laser, enc = new TextEncoder(), files = [];
   for (const pl of m.plates) files.push([fileSafe(pl.name) + '.svg', enc.encode(pl.svg)]);
   if (m.png) files.push(['relief_graustufen.png', m.png]);
+  files.push(['quellen-label.svg', enc.encode(labelSVG())]);
   files.push(['00_vorschau_gestapelt.svg', enc.encode(m.preview)], ['LIESMICH.txt', enc.encode(laserReadme(m))]);
   save(await zip(files), slug() + '_laser.zip');
 });
@@ -711,7 +751,7 @@ function uxRefresh() {
   const v = visSecs(); v.forEach((x, i) => { x.querySelector('h2 b').textContent = i + 1; x.querySelector('.next').style.display = i === v.length - 1 ? 'none' : ''; });
   $('modesw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('tab').querySelectorAll('button').forEach(b => { b.style.display = b.dataset.v === 'laser' && m === 'print' ? 'none' : ''; if (b.dataset.v === 'view') b.textContent = m === 'laser' ? '3D-Stapel' : '3D-Vorschau'; });
-  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 46';
+  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 47';
   uxSums();
 }
 const optText = id => { const el = $(id); return el && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : ''; };

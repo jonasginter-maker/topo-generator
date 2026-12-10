@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 46</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 47</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -218,6 +218,8 @@ aside>section.done>h2 b{background:var(--acc)}
     <div class="btns" style="margin-top:12px"><button type="button" id="def_save">Alle Einstellungen als Standard speichern</button><button type="button" id="def_reset">Standard zurücksetzen</button></div>
     <p class="note" id="defnote"></p>
     <div class="btns" style="margin-top:12px"><button class="pri" id="x3mf" disabled>3MF (Bambu / Orca)</button><button id="xstl" disabled>STL-Paket</button><button id="xsvg" disabled>SVG-Ebenen</button></div>
+    <div class="btns" style="margin-top:8px"><button id="lbl_svg2">Quellen-Label (Laser-SVG)</button><button id="lbl_png2">Quellen-Label (PNG 62 mm)</button></div>
+    <p class="note" style="margin-top:4px">Pflichtangabe der Datenquellen beim Verkauf: separat lasern oder drucken, auf die Rückseite kleben. Zusätzlich auf Verpackung und im Shop nennen.</p>
     <p class="note">3MF: ein Objekt, ein Teil pro Farbe, Teile schon den AMS-Slots 1–n zugeordnet. Spulen wie oben angegeben einlegen und in Bambu Studio synchronisieren. Daten: © OpenStreetMap-Mitwirkende (ODbL), Kartenkacheln: OpenFreeMap © OpenMapTiles, Höhen: AWS Terrain Tiles (Mapzen).</p>
   </section>
   <section id="s6" data-m="laser">
@@ -301,6 +303,8 @@ aside>section.done>h2 b{background:var(--acc)}
   <section id="s10" data-m="laser">
     <h2><b>10</b>Berechnen &amp; Export</h2>
     <div class="btns"><button class="pri" id="l_calc" disabled>Laser-Platten berechnen</button><button id="l_zip" disabled>Laser-Paket (ZIP)</button></div>
+    <div class="btns" style="margin-top:8px"><button id="lbl_svg">Quellen-Label (Laser-SVG)</button><button id="lbl_png">Quellen-Label (PNG 62 mm)</button></div>
+    <p class="note" style="margin-top:4px">Pflichtangabe der Datenquellen beim Verkauf: separat lasern oder drucken, auf die Rückseite kleben. Zusätzlich auf Verpackung und im Shop nennen.</p>
     <div class="stats" id="l_stats" style="margin-top:10px"></div>
     <details style="margin-top:8px"><summary class="note" style="cursor:pointer">Annahmen für die Laserzeit (mit Werten aus der Bambu Suite ersetzen)</summary>
       <label class="chk">Schneiden <input id="l_vcut" type="number" min="1" max="200" step="1" value="12" style="width:64px"> mm/s</label>
@@ -323,6 +327,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=46"></script>
+<script type="module" src="./js/app.js?v=47"></script>
 </body>
 </html>
