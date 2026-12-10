@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=38';
-import { fetchVT } from './vt.js?v=38';
-import { tileCache } from './data.js?v=38';
-import { makeWeserstadion } from './stadium.js?v=38';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=38';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=38';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=39';
+import { fetchVT } from './vt.js?v=39';
+import { tileCache } from './data.js?v=39';
+import { makeWeserstadion } from './stadium.js?v=39';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=39';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=39';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -404,7 +404,11 @@ async function buildLaser(p) {
   }
   // weirs and foot bridges stay as a wooden bar across the water (cut-able width), so they also tie islands to the shore
   if (L.footBridge && (f.footbridge || []).length) { const fb = canvasMask(W, H, g => lines(g, f.footbridge, () => Math.max(L.stegMM, 0.8))); for (let i = 0; i < N; i++) if (fb[i]) { water[i] = 0; if (wKeep) wKeep[i] = 0; } }
-  water = cleanSmall(water, W, H, Math.max(2, Math.round((L.pondMinMM2 || 1.5) / (px * px))));
+  { // ponds below the cut minimum are engraved instead of vanishing (a small lake like the Hollersee stays visible)
+    const kept = cleanSmall(water, W, H, Math.max(2, Math.round((L.pondMinMM2 || 1.5) / (px * px))));
+    if (L.waterThin !== 'drop' && !NE) { if (!waterEng) waterEng = new Uint8Array(N); for (let i = 0; i < N; i++) if (water[i] && !kept[i]) waterEng[i] = 1; }
+    water = kept;
+  }
   let islands = 0;
   if (L.waterCut) {
     const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
