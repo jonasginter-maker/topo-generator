@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=51';
-import { fetchVT } from './vt.js?v=51';
-import { tileCache } from './data.js?v=51';
-import { makeWeserstadion } from './stadium.js?v=51';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=51';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=51';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=52';
+import { fetchVT } from './vt.js?v=52';
+import { tileCache } from './data.js?v=52';
+import { makeWeserstadion } from './stadium.js?v=52';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=52';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=52';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -336,7 +336,7 @@ function matTone(k, n, L) {
 const matName = L => L.matMode === 'wood' || !L.matMode ? 'Holz' : `Karton ${String(L.thickMM).replace('.', ',')} mm` + (L.matMode === 'card' ? ' (Farbtöne)' : ' (farbig)');
 const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
 // preview tones = what the laser burns: dark for deep fills, lighter for shallow ones (no green on wood)
-const OVER = { runway: 'rgba(45,28,14,.8)', apron: 'rgba(60,38,20,.3)', bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
+const OVER = { settl: 'rgba(60,38,20,.22)', runway: 'rgba(45,28,14,.8)', apron: 'rgba(60,38,20,.3)', bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
 
 function canvasMask(W, H, draw) {
   const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
@@ -361,7 +361,7 @@ async function buildLaser(p) {
   if (L.noEngrave && L.mode !== 'gray') Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: 'off', railScore: false });
   // clean style: only the relief plus a few fine scored outlines (towns, optionally main roads), no area engraving
   const CLEAN = L.style === 'clean' && L.mode !== 'gray';
-  if (CLEAN) Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: L.cleanRoads ? 'line' : 'off', lineCls: 'main', railScore: false, airEngrave: false, sportScore: false, waterThin: L.waterThin === 'engrave' ? 'drop' : L.waterThin });
+  if (CLEAN) Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: L.cleanRoadFill && L.cleanRoadFill !== 'off' ? 'fill' : L.cleanRoads ? 'line' : 'off', lineCls: 'main', engCls: L.cleanRoadFill, railScore: false, airEngrave: false, sportScore: false, waterThin: L.waterThin === 'engrave' ? 'drop' : L.waterThin });
   const NE = L.noEngrave && L.mode !== 'gray', fr = S.frame, f = S.feats, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
   const a = fr.wM / fr.hM, strip0 = p.title ? p.title.hMM : 0;
   let mapW = a >= 1 ? L.sizeMM : L.sizeMM * a, mapH = mapW / a;
@@ -388,7 +388,8 @@ async function buildLaser(p) {
   const DUAL = new Set(['motorway', 'trunk', 'primary', 'secondary']);
   const roadW = l => LROAD[l.k] * sc * (l.o && DUAL.has(l.k) ? 0.62 : 1);
   const cutW = l => onPlate(l) ? Math.max(L.roadMinMM || 0.7, roadW(l)) : 0;
-  const engW = l => onEng(l) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
+  const ENGSET = { main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', 'minor'] }[L.engCls] ? new Set({ main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', 'minor'] }[L.engCls]) : null;
+  const engW = l => onEng(l) && (!ENGSET || ENGSET.has(cls(l))) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
   const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.5 : 0.35) : 0); }) : new Uint8Array(N);
   const roadCut = canvasMask(W, H, g => lines(g, f.roads, cutW));
   const mainCut = canvasMask(W, H, g => lines(g, f.roads.filter(l => cls(l) === 'main'), cutW));
@@ -503,9 +504,10 @@ async function buildLaser(p) {
   const route = p.route && GPX && !NE ? clipMap(GPX.map(seg => { const o = []; for (const [la, lo] of seg) { const [x, y] = fr.toXY(la, lo); o.push(vx(x), vy(y)); } return o; })) : [];
   const roadLines = L.roadEngrave === 'line' ? clipMap(f.roads.filter(l => onEng(l) && (!L.lineCls || cls(l) === L.lineCls)).map(l => vec(l.p))) : [];
   // town outlines: built-up areas merged, small ones dropped, smoothed, scored as one fine line
-  const townLines = CLEAN && L.cleanTown && (f.settl || []).length ? (() => { let t = canvasMask(W, H, g => polys(g, f.settl));
-    t = openR(cleanSmall(closeR(t, W, H, mm(0.8)), W, H, Math.round(15 / (px * px))), W, H, mm(0.5));
-    return clipMap(maskRings(t, W, H, px, { ox: F, oy: F, minArea: 10, tol: 0.06, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]])); })() : [];
+  // clean style: merged built-up areas, used for the scored outline and/or a light area engraving
+  const townMask = CLEAN && (L.cleanTown || L.cleanSettl) && (f.settl || []).length ? (() => { const t = canvasMask(W, H, g => polys(g, f.settl));
+    return openR(cleanSmall(closeR(t, W, H, mm(0.8)), W, H, Math.round(15 / (px * px))), W, H, mm(0.5)); })() : null;
+  const townLines = townMask && L.cleanTown ? clipMap(maskRings(townMask, W, H, px, { ox: F, oy: F, minArea: 10, tol: 0.06, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]])) : [];
   // split polylines by the level they run on (relief mode)
   const levAt = (x, y) => { const c = Math.min(W - 1, Math.max(0, Math.floor(x / px - F))), r = Math.min(H - 1, Math.max(0, Math.floor(y / px - F))); return lev[r * W + c]; };
   const byLevel = ls => { const out = Array.from({ length: nlev }, () => []); for (const l of ls) { let cur = null, ck = -1;
@@ -523,14 +525,23 @@ async function buildLaser(p) {
     // relief: water lies on the level it flows through and is cut only one plate deep ('step'), stepping down the valley;
     // 'through' cuts it down to the water base. A water base is only needed where water reaches the lowest level.
     const stepWater = L.mode !== 'city' && L.waterDepth !== 'through';
-    const needBase = L.waterCut && (stepWater ? (() => { for (let i = 0; i < N; i++) if (water[i] && lev[i] === 0) return true; return false; })() : count(water) > 0);
+    // river bed level: lowest level among the water cells within ~2.5 mm, so a river spanning two levels across its width
+    // gets one continuous bed that only steps down along its course (instead of fragments at different heights)
+    const wlev = stepWater && water2 ? (() => { const r = Math.max(1, Math.round(2.5 / px)), BIG = 1 << 20, a = new Int32Array(N), b = new Int32Array(N);
+      for (let i = 0; i < N; i++) a[i] = water2[i] ? lev[i] : BIG;
+      const run = (src, dst, len, stride, count, step) => { const q = new Int32Array(len); for (let o = 0; o < count; o++) { const base = o * step; let h = 0, t = 0;
+        for (let j = 0; j < len + r; j++) { if (j < len) { const v = src[base + j * stride]; while (t > h && src[base + q[t - 1] * stride] >= v) t--; q[t++] = j; }
+          const c = j - r; if (c >= 0 && c < len) { while (q[h] < c - r) h++; dst[base + c * stride] = src[base + q[h] * stride]; } } } };
+      run(a, b, W, 1, H, W); run(b, a, H, W, W, 1);
+      for (let i = 0; i < N; i++) if (water2[i]) a[i] = Math.min(a[i], lev[i]); return a; })() : null;
+    const needBase = L.waterCut && (stepWater ? (() => { for (let i = 0; i < N; i++) if (water[i] && wlev[i] === 0) return true; return false; })() : count(water) > 0);
     if (needBase) add('Wasser-Basis', MAT.water, 'blaues Acryl oder blau lackiertes MDF', fullPlate());
     const streetPlate = streetOn;
     // final cut region of every level first, so the guide line on plate k is exactly the outline of plate k+1
     const regs = [];
     for (let k = 0; k < nlev; k++) {
       let reg = new Uint8Array(N); for (let i = 0; i < N; i++) reg[i] = lev[i] >= k ? 1 : 0;
-      if (water2) { if (stepWater) { for (let i = 0; i < N; i++) if (water2[i] && lev[i] === k) reg[i] = 0; } else reg = minus(reg, water2); }
+      if (water2) { if (stepWater) { for (let i = 0; i < N; i++) if (water2[i] && wlev[i] <= k) reg[i] = 0; } else reg = minus(reg, water2); }
       if (k > 0) reg = and(cleanSmall(openR(reg, W, H, mm(L.stegMM / 2)), W, H, Math.round(2 / (px * px))), regs[k - 1]);
       regs.push(reg);
     }
@@ -567,7 +578,9 @@ async function buildLaser(p) {
       if (mRw) fills.runway = fillRings(mRw);
       if (mAp) fills.apron = fillRings(mAp);
       if (sport) ls.sportline = maskRings(cleanSmall(and(sport, zone), W, H, Math.round(1 / (px * px))), W, H, px, { ox: F, oy: F, minArea: 0.8, tol: 0.05 }).map(r => [...r.p, r.p[0], r.p[1]]);
-      const eng = { deep: or(mB, mP, mRw), light: or(mR, mG, mW, mH, mAp) };
+      const mS = townMask && L.cleanSettl ? minus(and(townMask, zone), roadF, water2) : null;
+      if (mS) fills.settl = fillRings(mS);
+      const eng = { deep: or(mB, mP, mRw), light: or(mR, mG, mW, mH, mAp, mS) };
       if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
       ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
       if (roadL[k].length) ls.roadline = roadL[k];

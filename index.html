@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 51</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 52</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -290,7 +290,9 @@ aside>section.done>h2 b{background:var(--acc)}
       <div id="l_cleanbox" style="display:none">
         <div class="chk"><input type="checkbox" id="l_ctown" checked><label for="l_ctown">Ortslagen als feinen Umriss ritzen</label></div>
         <div class="chk"><input type="checkbox" id="l_croad"><label for="l_croad">Hauptstraßen als einzelne feine Linie ritzen</label></div>
-        <p class="note">Wasser bleibt ausgeschnitten, Titel bleibt auf dem Rahmen. Keine Flächengravur.</p>
+        <div class="chk"><input type="checkbox" id="l_csettl"><label for="l_csettl">Siedlungsflächen leicht gravieren</label></div>
+        <label class="row sub">Straßen gravieren <span></span><select id="l_croadf" style="grid-column:1/-1"><option value="off" selected>nicht gravieren</option><option value="main">nur Hauptstraßen</option><option value="mid">Haupt- und Verbindungsstraßen</option><option value="all">alle Straßen</option></select></label>
+        <p class="note">Wasser bleibt ausgeschnitten, Titel bleibt auf dem Rahmen. Flächengravur nur, wenn oben gewählt.</p>
       </div>
       <div id="l_engbox">
       <label class="row">Kleinere Straßen <span></span><select id="l_road" style="grid-column:1/-1"><option value="fill" selected>als Fläche (Straßenbreite)</option><option value="line">als Linie ritzen (Mittellinie)</option><option value="off">nicht gravieren</option></select></label>
@@ -339,6 +341,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=51"></script>
+<script type="module" src="./js/app.js?v=52"></script>
 </body>
 </html>
