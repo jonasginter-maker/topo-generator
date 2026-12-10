@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 42</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 44</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -233,7 +233,7 @@ aside>section.done>h2 b{background:var(--acc)}
       <label class="row sub">Mindestbreite Straßen <output id="o_l_rmin"></output><input id="l_rmin" type="range" min="0.4" max="1.5" step="0.05" value="0.7"></label>
       <label class="row sub">Straßenbreite <output id="o_l_roadw"></output><input id="l_roadw" type="range" min="0.5" max="1.6" step="0.05" value="1"></label>
       <p class="note sub">Kleinere Straßen, die nicht auf der Platte sind, werden auf dem Land graviert oder geritzt (siehe Gravur).</p>
-      <div class="chk sub"><input type="checkbox" id="l_scenter" checked><label for="l_scenter">Fahrbahn-Mittellinie auf breiten Straßen ritzen</label></div>
+      <div class="chk sub"><input type="checkbox" id="l_scenter" checked><label for="l_scenter">Fahrbahnmarkierung (gestrichelt, inkl. Rampen) und Brückenköpfe ritzen</label></div>
       <div class="chk sub"><input type="checkbox" id="l_sedge"><label for="l_sedge">Randkontur entlang aller Straßenkanten ritzen (gezeichneter Look)</label></div>
       <div class="chk sub"><input type="checkbox" id="l_main"><label for="l_main">Hauptstraßen als zusätzliche Platte obendrauf</label></div>
       <div class="chk sub"><input type="checkbox" id="l_loose"><label for="l_loose">lose Straßenstücke behalten</label></div>
@@ -301,6 +301,12 @@ aside>section.done>h2 b{background:var(--acc)}
     <h2><b>10</b>Berechnen &amp; Export</h2>
     <div class="btns"><button class="pri" id="l_calc" disabled>Laser-Platten berechnen</button><button id="l_zip" disabled>Laser-Paket (ZIP)</button></div>
     <div class="stats" id="l_stats" style="margin-top:10px"></div>
+    <details style="margin-top:8px"><summary class="note" style="cursor:pointer">Annahmen für die Laserzeit (mit Werten aus der Bambu Suite ersetzen)</summary>
+      <label class="chk">Schneiden <input id="l_vcut" type="number" min="1" max="200" step="1" value="12" style="width:64px"> mm/s</label>
+      <label class="chk">Ritzen <input id="l_vscore" type="number" min="10" max="1000" step="10" value="150" style="width:64px"> mm/s</label>
+      <label class="chk">Gravieren <input id="l_veng" type="number" min="10" max="2000" step="10" value="300" style="width:64px"> mm/s, Zeilenabstand <input id="l_lint" type="number" min="0.03" max="0.5" step="0.01" value="0.1" style="width:64px"> mm</label>
+      <p class="note">Gravur = Fläche ÷ (Geschwindigkeit × Zeilenabstand) × 1,3 für Umkehrwege, dazu 0,3 s Anfahren je Schnittkontur. Ohne Plattenwechsel und Vorbereitung.</p>
+    </details>
     <p class="note" id="l_note"></p>
   </section>
 </aside>
@@ -316,6 +322,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=42"></script>
+<script type="module" src="./js/app.js?v=44"></script>
 </body>
 </html>

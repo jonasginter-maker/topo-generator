@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=42';
-import { fetchVT } from './vt.js?v=42';
-import { tileCache } from './data.js?v=42';
-import { makeWeserstadion } from './stadium.js?v=42';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=42';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=42';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=44';
+import { fetchVT } from './vt.js?v=44';
+import { tileCache } from './data.js?v=44';
+import { makeWeserstadion } from './stadium.js?v=44';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=44';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=44';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -369,7 +369,10 @@ async function buildLaser(p) {
   const onPlate = l => p.show.road && !AIRK.has(l.k) && plateSet.has(cls(l)), onEng = l => p.show.road && !AIRK.has(l.k) && (!streetOn || !plateSet.has(cls(l)));
   const sc = L.roadScale || 1;
   // street plate has its own minimum (thin 1.5–2 mm plywood), so the hierarchy motorway > main > side road survives
-  const cutW = l => onPlate(l) ? Math.max(L.roadMinMM || 0.7, LROAD[l.k] * sc) : 0;
+  // dual carriageways (two one-way lines) are drawn narrower each, so the pair has the real width instead of a fat bar
+  const DUAL = new Set(['motorway', 'trunk', 'primary', 'secondary']);
+  const roadW = l => LROAD[l.k] * sc * (l.o && DUAL.has(l.k) ? 0.62 : 1);
+  const cutW = l => onPlate(l) ? Math.max(L.roadMinMM || 0.7, roadW(l)) : 0;
   const engW = l => onEng(l) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
   const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.5 : 0.35) : 0); }) : new Uint8Array(N);
   const roadCut = canvasMask(W, H, g => lines(g, f.roads, cutW));
@@ -551,7 +554,17 @@ async function buildLaser(p) {
         add(name, mat, 'Holz, dünn (1,5–3 mm)', finish(m));
         // finish on the street plate itself: carriageway centre line on wide roads, fine edge line inside every road
         const ls = plates[plates.length - 1].lines;
-        if (L.streetCenter && !NE) ls.streetline = clipMap(f.roads.filter(l => onPlate(l) && (name !== 'Hauptstraßen' || cls(l) === 'main') && !/_link$/.test(l.k) && LROAD[l.k] * sc >= 0.95).map(l => vec(l.p)));
+        if (L.streetCenter && !NE) {
+          // dashed lane line like a real road marking, ramps included; carriageways need at least the minimum width
+          const sel = f.roads.filter(l => onPlate(l) && (name !== 'Hauptstraßen' || cls(l) === 'main') && Math.max(L.roadMinMM || 0.7, roadW(l)) >= 0.7);
+          ls.streetline = clipMap(sel.map(l => vec(l.p))).flatMap(l => dashLine(l, 1.0, 0.7));
+          // bridge heads: short cross lines at both ends of every bridge
+          const heads = [];
+          for (const l of sel) if (l.b) { const q = vec(l.p), w = Math.max(L.roadMinMM || 0.7, roadW(l)) / 2 + 0.35;
+            for (const [a, b] of [[0, 2], [q.length - 2, q.length - 4]]) { const dx = q[b] - q[a], dy = q[b + 1] - q[a + 1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
+              heads.push([q[a] + nx * w, q[a + 1] + ny * w, q[a] - nx * w, q[a + 1] - ny * w]); } }
+          ls.streetline.push(...clipMap(heads));
+        }
         if (L.streetEdge && !NE) { const road = new Uint8Array(PN); for (let i = 0; i < PN; i++) road[i] = m[i] && !ring[i] ? 1 : 0;
           ls.streetedge = maskRings(erodeR(road, PW, PH, mm(0.2)), PW, PH, px, { minArea: 0.05, tol: 0.04, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]]); }
       };
@@ -668,6 +681,16 @@ async function buildLaser(p) {
   if (png) out[0].view = pv;
   lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
   return { plates: out, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+}
+function dashLine(a, dash, gap) {
+  const out = []; let on = true, left = dash, cur = [a[0], a[1]];
+  for (let i = 2; i < a.length; i += 2) { let x0 = a[i - 2], y0 = a[i - 1]; const x1 = a[i], y1 = a[i + 1]; let seg = Math.hypot(x1 - x0, y1 - y0);
+    while (seg > 1e-9) { const t = Math.min(left, seg), f = t / seg, x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+      if (on) cur.push(x, y); seg -= t; left -= t; x0 = x; y0 = y;
+      if (left <= 1e-9) { if (on && cur.length >= 4) out.push(cur); on = !on; left = on ? dash : gap; cur = on ? [x, y] : null; } }
+  }
+  if (on && cur && cur.length >= 4) out.push(cur);
+  return out;
 }
 function inRing(a, x, y) { let c = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > y) !== (yj > y) && x < (a[j] - a[i]) * (y - yi) / (yj - yi) + a[i]) c = !c; } return c; }
 function b64png(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }

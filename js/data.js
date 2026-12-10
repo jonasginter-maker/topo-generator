@@ -187,7 +187,7 @@ export function classify(els, frame) {
       const g = e.geometry, closed = g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
       if (t.railway) { if (t.tunnel !== 'yes') out.rail.push({ k: t.railway, p: P(g) }); continue; }
       if (t.aeroway === 'runway' || t.aeroway === 'taxiway') { if (!closed || !t.area) { out.roads.push({ k: t.aeroway, p: P(g) }); continue; } }
-      if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g), b: !!t.bridge && t.bridge !== 'no' }); continue; }
+      if (t.highway) { if (t.tunnel !== 'yes' && t.tunnel !== 'building_passage') out.roads.push({ k: t.highway, p: P(g), b: !!t.bridge && t.bridge !== 'no', o: t.oneway === 'yes' || t.oneway === '-1' || /motorway$/.test(t.highway) }); continue; }
       if (t.waterway && /^(river|stream|canal)$/.test(t.waterway)) {
         if (t.tunnel !== 'yes' && t.tunnel !== 'culvert' && (t.waterway === 'river' || t.name)) out.wlines.push({ k: t.waterway, p: P(g) });
         continue;

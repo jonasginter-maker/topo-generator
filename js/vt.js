@@ -143,7 +143,7 @@ function addTile(L, tx, ty, frame, opt, feats) {
     else if (c === 'minor') k = 'residential';
     // foot/cycle bridges and paths over weirs (Weserwehr): only used by the laser as a wooden bar across the water
     else if ((c === 'path' || c === 'track' || c === 'service') && t.brunnel === 'bridge') { lines(f, 'footbridge', feats.footbridge); continue; }
-    if (k) for (const r of f.rings) if (r.length >= 4) feats.roads.push({ k, p: proj(r, f.extent), b: t.brunnel === 'bridge' });
+    if (k) for (const r of f.rings) if (r.length >= 4) feats.roads.push({ k, p: proj(r, f.extent), b: t.brunnel === 'bridge', o: t.oneway === 1 || t.oneway === -1 });
   }
   for (const f of L.aeroway || []) {
     const c = f.tags.class;
