@@ -236,6 +236,29 @@ export function tabRing(a, n, gap) {
   return out;
 }
 
+// holding tabs at given sites (points in mm): every site closer than maxD to the ring interrupts it there.
+// Returns null when no site is near the ring.
+export function tabRingAt(a, sites, maxD, gap) {
+  const m = a.length / 2, d = new Float64Array(m + 1);
+  for (let i = 1; i <= m; i++) { const j = i % m; d[i] = d[i - 1] + Math.hypot(a[2 * j] - a[2 * i - 2], a[2 * j + 1] - a[2 * i - 1]); }
+  const P = d[m], ts = [];
+  for (const [sx, sy] of sites) { let bi = -1, bd = maxD * maxD;
+    for (let i = 0; i < m; i++) { const dd = (a[2 * i] - sx) ** 2 + (a[2 * i + 1] - sy) ** 2; if (dd < bd) { bd = dd; bi = i; } }
+    if (bi >= 0) ts.push(d[bi]); }
+  if (!ts.length) return null;
+  ts.sort((x, y) => x - y);
+  const at = t => { t = ((t % P) + P) % P; let lo = 0, hi = m; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (d[md] <= t) lo = md; else hi = md; }
+    const f = (t - d[lo]) / Math.max(1e-12, d[lo + 1] - d[lo]), j = (lo + 1) % m; return [a[2 * lo] + (a[2 * j] - a[2 * lo]) * f, a[2 * lo + 1] + (a[2 * j + 1] - a[2 * lo + 1]) * f]; };
+  const out = [];
+  for (let k = 0; k < ts.length; k++) {
+    const t0 = ts[k] + gap / 2, t1 = (k + 1 < ts.length ? ts[k + 1] : ts[0] + P) - gap / 2; if (t1 <= t0) continue;
+    const o = [...at(t0)];
+    for (let i = 0; i < 2 * m; i++) { const t = d[i % m] + (i >= m ? P : 0); if (t > t0 && t < t1) o.push(a[2 * (i % m)], a[2 * (i % m) + 1]); }
+    o.push(...at(t1)); out.push(o);
+  }
+  return out;
+}
+
 // clip a polyline (mm) to a rectangle; returns pieces
 export function clipLine(a, x0, y0, x1, y1) {
   const out = []; let cur = null;

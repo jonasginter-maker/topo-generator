@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 52</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 53</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -267,6 +267,7 @@ aside>section.done>h2 b{background:var(--acc)}
     <label class="row">Mindeststeg (schmalste Holzbrücke) <output id="o_l_steg"></output><input id="l_steg" type="range" min="0.5" max="3" step="0.1" value="0.9"></label>
     <label class="row">Detail <output id="o_l_detail"></output><input id="l_detail" type="range" min="0.05" max="0.25" step="0.01" value="0.1"></label>
     <div id="l_holebox"><div class="chk"><input type="checkbox" id="l_holes"><label for="l_holes">Passlöcher Ø 3 mm in den Rahmenecken (Holzstifte, oberste Platte deckt sie ab)</label></div></div>
+    <div id="l_breakbox"><div class="chk"><input type="checkbox" id="l_break"><label for="l_break">Rahmen nur als Montagehilfe: Karte hängt an Haltestegen, nach dem Kleben abbrechen (rahmenlose Karte)</label></div></div>
   </section>
   <section id="s8" data-m="laser">
     <h2><b>8</b>Wasser, Inseln &amp; Haltestege</h2>
@@ -341,6 +342,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=52"></script>
+<script type="module" src="./js/app.js?v=53"></script>
 </body>
 </html>

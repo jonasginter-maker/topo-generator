@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=52';
-import { fetchVT } from './vt.js?v=52';
-import { tileCache } from './data.js?v=52';
-import { makeWeserstadion } from './stadium.js?v=52';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=52';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=52';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=53';
+import { fetchVT } from './vt.js?v=53';
+import { tileCache } from './data.js?v=53';
+import { makeWeserstadion } from './stadium.js?v=53';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=53';
+import { tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=53';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -488,6 +488,15 @@ async function buildLaser(p) {
   const ring = new Uint8Array(PN); for (let r = 0; r < PH; r++) for (let c = 0; c < PW; c++) if (r < F || c < F || c >= F + W || r >= F + H) ring[r * PW + c] = 1;
   const holes = L.holes && L.frameMM >= 6 ? (() => { const R = mm(L.holeMM / 2), q = mm(L.frameMM / 2), cs = [[q, q], [PW - q, q], [q, PH - q], [PW - q, PH - q]], o = new Uint8Array(PN);
     for (const [cx, cy] of cs) for (let r = Math.floor(cy - R - 1); r <= cy + R + 1; r++) for (let c = Math.floor(cx - R - 1); c <= cx + R + 1; c++) if (r >= 0 && c >= 0 && r < PH && c < PW && Math.hypot(c + 0.5 - cx, r + 0.5 - cy) <= R) o[r * PW + c] = 1; return o; })() : null;
+  // assembly frame: map and frame are cut apart (thin gap along the map edge) and held only by tabs; the frame with
+  // its pin holes aligns every layer while gluing and is broken off afterwards -> frameless map
+  const BREAK = L.breakFrame && F > 0, gapC = Math.max(1, Math.round(Math.max(0.1, L.kerfMM) / px));
+  // separating cut exactly along the map edge, interrupted by tabs every ~35 mm (the frame holds the map only there)
+  const breakLine = BREAK ? (() => { const x0 = F * px, y0 = F * px, x1 = (F + W) * px, y1 = (F + H) * px, sites = [];
+    for (let x = x0 + 15; x < x1 - 10; x += 35) sites.push([x, y0], [x, y1]); for (let y = y0 + 15; y < y1 - 10; y += 35) sites.push([x0, y], [x1, y]);
+    const rect = [];
+    for (let x = x0; x < x1; x += 1) rect.push(x, y0); for (let y = y0; y < y1; y += 1) rect.push(x1, y); for (let x = x1; x > x0; x -= 1) rect.push(x, y1); for (let y = y1; y > y0; y -= 1) rect.push(x0, y);
+    return tabRingAt(rect, sites, 1, Math.max(L.tabMM, 0.5)) || []; })() : [];
   const finish = m => { if (holes) for (let i = 0; i < PN; i++) if (holes[i]) m[i] = 0; return m; };
   const and = (x, y) => { const o = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) o[i] = x[i] && y[i] ? 1 : 0; return o; };
   const minus = (x, ...ys) => { const o = Uint8Array.from(x); for (const y of ys) if (y) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 0; return o; };
@@ -621,7 +630,7 @@ async function buildLaser(p) {
     if (L.mode === 'city' && L.framePlate && F) add('Rahmen', L.matMode && L.matMode !== 'wood' ? matTone(0, 2, { ...L, matInvert: false }) : MAT.frame, L.matMode && L.matMode !== 'wood' ? matName(L) + ', dunkelster Ton' : 'Holz, dunkel', finish(Uint8Array.from(ring)));
   }
   // dowel holes stay hidden: the uppermost plate is not drilled, it covers the pins
-  if (holes && plates.length > 1) { const t = plates[plates.length - 1]; for (let i = 0; i < PN; i++) if (holes[i] && ring[i]) t.m[i] = 1; }
+  if (holes && plates.length > 1 && !BREAK) { const t = plates[plates.length - 1]; for (let i = 0; i < PN; i++) if (holes[i] && ring[i]) t.m[i] = 1; }
   lap('plates');
   // title on the top plate's strip, plate numbers in the frame (covered by the next plate)
   // the title goes onto the uppermost plate that still covers the title strip (without a frame the street plates don't)
@@ -652,11 +661,14 @@ async function buildLaser(p) {
     const pl = plates[i]; pl.w = plateW; pl.h = plateH;
     const C = components(pl.m, PW, PH);
     let cutSvg = pl.cut, cutOpen = [], holeOpen = [], tabs = 0;
+    // assembly frame: tabs exactly across the gap along the map edge, so every piece that reaches the edge hangs on the frame
+    const siteTabbed = new Set();
+    if (BREAK) { holeOpen.push(...breakLine); tabs += breakLine.length; }
     if (L.tabs && pl.loose.length) {
       // the loose piece hangs on the waste around it – so the hole containing it must hold too, else both fall out together
       const holeOf = r => pl.cut.filter(h => h.area < 0 && inRing(h.p, r.p[0], r.p[1]) && -h.area > r.area).sort((x, y) => x.area - y.area).pop();
-      const tabbed = new Set(pl.loose); for (const r of pl.loose) { const h = holeOf(r); if (h) tabbed.add(h); }
-      cutSvg = pl.cut.filter(r => !tabbed.has(r));
+      const tabbed = new Set(pl.loose.filter(r => !siteTabbed.has(r))); for (const r of [...tabbed]) { const h = holeOf(r); if (h && !siteTabbed.has(h)) tabbed.add(h); }
+      cutSvg = cutSvg.filter(r => !tabbed.has(r));
       for (const r of tabbed) { const P = ringLength(r.p), n = P < 40 ? 2 : P < 150 ? 3 : 4; (r.area < 0 ? holeOpen : cutOpen).push(...tabRing(r.p, n, L.tabMM)); tabs += n; }
     }
     let eng = 0; for (const rs of Object.values(pl.fills)) for (const r of rs) eng += r.area;
