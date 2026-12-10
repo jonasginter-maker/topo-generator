@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=45';
-import { fetchVT } from './vt.js?v=45';
-import { tileCache } from './data.js?v=45';
-import { makeWeserstadion } from './stadium.js?v=45';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=45';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=45';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=46';
+import { fetchVT } from './vt.js?v=46';
+import { tileCache } from './data.js?v=46';
+import { makeWeserstadion } from './stadium.js?v=46';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=46';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=46';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -431,25 +431,30 @@ async function buildLaser(p) {
   }
   let islands = 0;
   if (L.waterCut) {
-    const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
-    const rS = mm(Math.max(0.3, L.stegMM / 2)), op = openR(land, W, H, rS);
-    let lo;
-    if (L.thinLand === 'widen') {
-      // thin land (lock islands, moles, dams) is widened to the minimum width instead of disappearing
-      const thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = land[i] && !op[i] ? 1 : 0;
-      const wide = dilateR(thin, W, H, rS); lo = new Uint8Array(N); for (let i = 0; i < N; i++) lo[i] = op[i] || wide[i] ? 1 : 0;
-    } else lo = op;
+    let land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
     // islands = land pieces that do not reach the map edge (the edge joins the frame)
     const edge = new Uint8Array(N); for (let c = 0; c < W; c++) { edge[c] = 1; edge[(H - 1) * W + c] = 1; } for (let r = 0; r < H; r++) { edge[r * W] = 1; edge[r * W + W - 1] = 1; }
-    if (L.islandMergeMM > 0) {
-      // islands closer than the merge distance become one piece (closing only on the islands, the shore stays as it is)
-      const C0 = components(lo, W, H, edge), isl = new Uint8Array(N); for (let i = 0; i < N; i++) if (lo[i] && !C0.touch[C0.lab[i]]) isl[i] = 1;
-      const merged = closeR(isl, W, H, mm(L.islandMergeMM / 2)); for (let i = 0; i < N; i++) if (merged[i]) lo[i] = 1;
+    const minI = Math.round(L.islandMinMM2 / (px * px));
+    // 1. slivers first: pontoons, jetties and quay strips inside the river (Schlachte) are small AND have no solid core
+    //    -> water, never inflated land. Small compact islands stay for merging.
+    const rS = mm(Math.max(0.3, L.stegMM / 2));
+    { const op0 = openR(land, W, H, rS), C = components(land, W, H, edge), core = new Int32Array(C.n);
+      for (let i = 0; i < N; i++) if (op0[i]) core[C.lab[i]]++;
+      for (let i = 0; i < N; i++) { const c = C.lab[i]; if (land[i] && !C.touch[c] && C.size[c] < minI && core[c] === 0) land[i] = 0; } }
+    // 2. thin protrusions of the shore disappear (opening); only real islands that are thin get widened
+    const op = openR(land, W, H, rS), lo = Uint8Array.from(op);
+    const CI = components(land, W, H, edge), isl = new Uint8Array(N); for (let i = 0; i < N; i++) if (land[i] && !CI.touch[CI.lab[i]]) isl[i] = 1;
+    if (L.thinLand === 'widen') {
+      const thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = isl[i] && !op[i] ? 1 : 0;
+      const wide = dilateR(thin, W, H, rS); for (let i = 0; i < N; i++) if (wide[i]) lo[i] = 1;
     }
+    // 3. real islands closer than the merge distance become one piece (the shore stays as it is)
+    if (L.islandMergeMM > 0) { const CL = components(lo, W, H, edge), isl2 = new Uint8Array(N); for (let i = 0; i < N; i++) isl2[i] = lo[i] && !CL.touch[CL.lab[i]] ? 1 : 0;
+      const merged = closeR(isl2, W, H, mm(L.islandMergeMM / 2)); for (let i = 0; i < N; i++) if (merged[i]) lo[i] = 1; }
     if (wKeep) for (let i = 0; i < N; i++) if (wKeep[i]) lo[i] = 0;   // water width wins over land slivers
     for (let i = 0; i < N; i++) water[i] = lo[i] ? 0 : 1;
-    // crumbs below the minimum area become water
-    const C = components(lo, W, H, edge), minI = Math.round(L.islandMinMM2 / (px * px)), drop = new Uint8Array(C.n);
+    // 4. count what is left as islands, drop pieces that shrank below the minimum
+    const C = components(lo, W, H, edge), drop = new Uint8Array(C.n);
     for (let c = 0; c < C.n; c++) if (!C.touch[c]) { if (C.size[c] < minI) drop[c] = 1; else islands++; }
     for (let i = 0; i < N; i++) if (lo[i] && drop[C.lab[i]]) water[i] = 1;
   }
