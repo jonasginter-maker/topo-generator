@@ -318,7 +318,7 @@ worker.onmessage = e => {
   else if (m.type === 'laser') { st.busy = false; hideProg(); if (m.seq === st.lseq) laserShow(m); if (pending) { pending = false; rebuild(); } if (lpending) { lpending = false; laserCalc(); } }
   else if (m.type === 'loaded') {
     if (m.src === 'vt') st.minorLoaded = true;
-    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; $('l_calc').disabled = false; st.laser = null; tileNote(); saveLast();
+    st.loaded = true; st.busy = false; $('load').disabled = false; $('pkg_x').disabled = false; $('l_calc').disabled = false; laserReset(); tileNote(); saveLast();
     status(`${m.src === 'vt' ? 'Kartenkacheln' : 'Overpass'} · Daten geladen: ${m.stats.roads} Straßen, ${m.stats.water} Gewässer, ${m.stats.forest} Waldflächen, ${m.stats.settl} Siedlungsflächen${m.stats.bld ? ', ' + m.stats.bld + ' Gebäude' : ''}, ${m.stats.rail} Gleise${m.stats.air ? ', Flughafen' : ''}`);
     if (m.relief < 60 && !st.hasDefaults) {
       // flat-city preset (tuned on Bremen)
@@ -558,10 +558,13 @@ function laserUI() {
   $('l_sizenote').innerHTML = `Platte ${fmt(pw, 0)} × ${fmt(ph, 0)} mm` + (strip ? ` (inkl. Titelleiste ${strip} mm)` : '') + ' · ' + (ok ? `<span class="ok">passt auf ${bed[0]} × ${bed[1]} mm, ${perSheet(pw, ph, bed)} je Bogen</span>` : `<b class="bad">größer als die Arbeitsfläche ${bed[0]} × ${bed[1]} mm – Kartengröße oder Rahmen verkleinern</b>`);
 }
 const LIDS = ['l_mode', 'l_bed', 'l_bw', 'l_bh', 'l_size', 'l_frame', 'l_thick', 'l_kerf', 'l_steg', 'l_detail', 'l_water', 'l_street', 'l_main', 'l_loose', 'l_minpiece', 'l_frameplate', 'l_guides', 'l_road', 'l_bld', 'l_green', 'l_rail', 'l_holes', 'l_gterr', 'l_gwater', 'l_ginv', 'l_ggamma', 'l_gmin'];
-LIDS.forEach(id => { $(id).addEventListener('input', laserUI); $(id).addEventListener('change', () => { laserUI(); if (st.laser) laserSoon(); }); });
+LIDS.forEach(id => { $(id).addEventListener('input', laserUI); $(id).addEventListener('change', () => { laserUI(); laserStale(); }); });
 ['title_on', 'title_h', 'fmt'].forEach(id => $(id).addEventListener('input', laserUI));
 // geometry / map-part settings shared with the 3D print also refresh existing laser plates
-[...geomIds, 'title_t', 'title_s', 'pin_shape', 'pin_size', 'pin_rot'].forEach(id => $(id).addEventListener('change', () => { if (st.laser) laserSoon(); }));
+// shared settings (map parts, levels, title, pin) only mark existing plates as outdated – a laser run can take half a minute
+[...geomIds, 'title_t', 'title_s', 'pin_shape', 'pin_size', 'pin_rot'].forEach(id => $(id).addEventListener('change', laserStale));
+function laserStale() { if (!st.laser) return; $('l_note').textContent = 'Einstellungen geändert – „Laser-Platten berechnen“ für den neuen Stand.'; $('l_note').className = 'note bad'; }
+function laserReset() { st.laser = null; $('l_zip').disabled = true; $('lbig').innerHTML = ''; $('lthumbs').innerHTML = ''; $('lempty').style.display = ''; $('l_stats').innerHTML = ''; $('l_note').textContent = ''; }
 laserUI();
 function laserParams() {
   const p = params();
@@ -571,19 +574,19 @@ function laserParams() {
     holes: $('l_holes').checked, holeMM: 3, grayTerrace: $('l_gterr').checked, grayWater: $('l_gwater').checked, grayInvert: $('l_ginv').checked, grayGamma: +$('l_ggamma').value, grayMin: +$('l_gmin').value };
   return p;
 }
-function laserSoon() { clearTimeout(ltimer); ltimer = setTimeout(laserCalc, 400); }
 function laserCalc() {
+  clearTimeout(ltimer);
   if (!st.loaded) { status('Erst „Daten laden“.'); return; }
   if (st.busy) { lpending = true; return; }
-  st.busy = true; st.lseq++; showProg('Laser-Platten …', 0); setTab('laser');
-  worker.postMessage({ type: 'laser', p: laserParams(), seq: st.lseq });
+  st.busy = true; st.lseq++; st.lparams = laserParams(); showProg('Laser-Platten …', 0); setTab('laser');
+  worker.postMessage({ type: 'laser', p: st.lparams, seq: st.lseq });
 }
-$('l_calc').onclick = laserCalc;
+$('l_calc').onclick = () => { if (!lpending) laserCalc(); };
 let lurls = [];
 function laserShow(m) {
   for (const u of lurls) URL.revokeObjectURL(u); lurls = [];
   const url = (txt, type = 'image/svg+xml') => { const u = URL.createObjectURL(new Blob([txt], { type })); lurls.push(u); return u; };
-  st.laser = { ...m, p: laserParams() };
+  st.laser = { ...m, p: st.lparams };
   $('lempty').style.display = 'none'; $('l_zip').disabled = false;
   const big = $('lbig'), th = $('lthumbs');
   const show = (src, cap) => { big.innerHTML = ''; const im = document.createElement('img'); im.src = src; im.alt = cap; const c = document.createElement('div'); c.className = 'cap'; c.textContent = cap; big.append(im, c); };
@@ -598,11 +601,11 @@ function laserShow(m) {
   const bed = lbed(), ok = fitsBed(m.plateW, m.plateH, bed), ps = perSheet(m.plateW, m.plateH, bed);
   let cut = 0, eng = 0, line = 0, loose = 0; for (const pl of m.plates) { cut += pl.stats.cutM; eng += pl.stats.engCM2; line += pl.stats.lineM; loose += Math.max(0, pl.stats.parts - 1); }
   const rows = [['Platten', String(m.plates.length)], ['Plattengröße', `${fmt(m.plateW, 0)} × ${fmt(m.plateH, 0)} mm`], ['Arbeitsfläche', ok ? `<b class="ok">passt (${ps} je Bogen ${bed[0]} × ${bed[1]})</b>` : `<b class="bad">zu groß für ${bed[0]} × ${bed[1]} mm</b>`],
-    ['Maßstab', '1:' + Math.round(m.scale).toLocaleString('de-DE')], ['Material gesamt', `${fmt(m.plates.length * m.plateW * m.plateH / 1e6, 2)} m² (${Math.ceil(m.plates.length / Math.max(1, ps))} Bögen)`],
+    ['Maßstab', '1:' + Math.round(m.scale).toLocaleString('de-DE')], ['Material gesamt', `${fmt(m.plates.length * m.plateW * m.plateH / 1e6, 2)} m² (${Math.ceil(m.plates.length / Math.max(1, ps))} ${Math.ceil(m.plates.length / Math.max(1, ps)) === 1 ? "Bogen" : "Bögen"})`],
     ['Schnittlänge', fmt(cut) + ' m'], ['Gravurfläche', fmt(eng, 0) + ' cm²'], ...(line ? [['Ritzlinien', fmt(line) + ' m']] : []), ['Lose Teile', loose ? `${loose.toLocaleString('de-DE')} (werden aufgeklebt)` : 'keine'],
     ...(m.nlev > 1 && L.mode !== 'gray' ? [['Höhen', `${Math.round(m.zmin)}–${Math.round(m.zmax)} m in ${m.nlev} Stufen`]] : []), ['Auflösung', fmt(m.px, 2) + ' mm' + (m.px > L.detailMM + 1e-6 ? ' (für die Größe vergröbert)' : '')]];
   $('l_stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
-  $('l_note').textContent = L.mode === 'city' && !L.streetPlate && L.roadEngrave === 'off' ? 'Hinweis: Straßen sind weder Platte noch Gravur.' : '';
+  $('l_note').className = 'note'; $('l_note').textContent = L.mode === 'city' && !L.streetPlate && L.roadEngrave === 'off' ? 'Hinweis: Straßen sind weder Platte noch Gravur.' : '';
   status(`Laser: ${m.plates.length} Platten berechnet`);
 }
 function laserReadme(m) {
@@ -615,6 +618,7 @@ function laserReadme(m) {
 }
 const fileSafe = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 $('l_zip').onclick = () => busyDo('Packe Laser-Paket …', async () => {
+  if (!st.laser) return;
   const m = st.laser, enc = new TextEncoder(), files = [];
   for (const pl of m.plates) files.push([fileSafe(pl.name) + '.svg', enc.encode(pl.svg)]);
   if (m.png) files.push(['relief_graustufen.png', m.png]);

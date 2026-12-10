@@ -277,6 +277,8 @@ export function pngWithDPI(png, mmPerPx) {
   const chunk = new Uint8Array(21), dv = new DataView(chunk.buffer);
   dv.setUint32(0, 9); chunk.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
   dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+  // an encoder may already write pHYs: then leave the file alone
+  for (let i = 8; i + 8 <= png.length;) { const len = (png[i] << 24 | png[i + 1] << 16 | png[i + 2] << 8 | png[i + 3]) >>> 0, t = String.fromCharCode(png[i + 4], png[i + 5], png[i + 6], png[i + 7]); if (t === 'pHYs') return png; if (t === 'IDAT' || t === 'IEND') break; i += 12 + len; }
   // insert after IHDR (8 byte signature + 25 byte IHDR chunk)
   const at = 33, o = new Uint8Array(png.length + 21);
   o.set(png.subarray(0, at)); o.set(chunk, at); o.set(png.subarray(at), at + 21);

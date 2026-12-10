@@ -398,7 +398,7 @@ async function buildLaser(p) {
   const cutRings = m => maskRings(m, PW, PH, px, { grow: L.kerfMM / 2, minArea: 0.2, tol: 0.035, smooth: 2 });
   const fillRings = m => maskRings(m, W, H, px, { ox: F, oy: F, minArea: 0.03, tol: 0.03 });
   // vectors: frame metres -> plate mm, clipped to the map window
-  const vx = x => (x + fr.hx) / fr.wM * W * px + F * px, vy = y => (fr.hy - y) / fr.hM * H * px + F * px;
+  const vx = x => ((x + fr.hx) / cell + F) * px, vy = y => ((fr.hy - y) / cell + F) * px;   // same transform as the raster masks
   const vec = q => { const o = new Array(q.length); for (let i = 0; i < q.length; i += 2) { o[i] = vx(q[i]); o[i + 1] = vy(q[i + 1]); } return o; };
   const clipMap = ls => ls.flatMap(l => clipLine(l, F * px, F * px, (F + W) * px, (F + H) * px));
   const rail = L.railScore && p.show.rail ? clipMap(f.rail.filter(l => l.k === 'rail').map(l => vec(l.p))) : [];
@@ -420,12 +420,17 @@ async function buildLaser(p) {
   } else {
     if (L.waterCut && count(water)) add('Wasser-Basis', MAT.water, 'blaues Acryl oder blau lackiertes MDF', fullPlate());
     const streetPlate = L.mode === 'city' && L.streetPlate && p.show.road;
+    // final cut region of every level first, so the guide line on plate k is exactly the outline of plate k+1
+    const regs = [];
     for (let k = 0; k < nlev; k++) {
-      prog(`Laser: Platte ${plates.length + 1} …`, 0.3 + 0.5 * k / nlev);
       let reg = new Uint8Array(N); for (let i = 0; i < N; i++) reg[i] = lev[i] >= k ? 1 : 0;
       if (water2) reg = minus(reg, water2);
-      if (k > 0) reg = cleanSmall(openR(reg, W, H, mm(L.stegMM / 2)), W, H, Math.round(2 / (px * px)));
-      const nxt = new Uint8Array(N); for (let i = 0; i < N; i++) nxt[i] = lev[i] >= k + 1 && reg[i] ? 1 : 0;
+      if (k > 0) reg = and(cleanSmall(openR(reg, W, H, mm(L.stegMM / 2)), W, H, Math.round(2 / (px * px))), regs[k - 1]);
+      regs.push(reg);
+    }
+    for (let k = 0; k < nlev; k++) {
+      prog(`Laser: Platte ${plates.length + 1} …`, 0.3 + 0.5 * k / nlev);
+      const reg = regs[k], nxt = k + 1 < nlev ? regs[k + 1] : new Uint8Array(N);
       const vis = minus(reg, nxt), zone = k + 1 < nlev ? and(reg, dilateR(vis, W, H, mm(1))) : reg;
       const pm = k === 0 ? (() => { const o = toPlate(reg); for (let i = 0; i < PN; i++) if (ring[i]) o[i] = 1; return o; })() : (() => { const o = toPlate(reg); if (F) for (let i = 0; i < PN; i++) if (ring[i]) o[i] = 1; return o; })();
       const fills = {}, ls = {};
