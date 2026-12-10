@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 44</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 45</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -263,6 +263,7 @@ aside>section.done>h2 b{background:var(--acc)}
   <section id="s8" data-m="laser">
     <h2><b>8</b>Wasser, Inseln &amp; Haltestege</h2>
     <label class="row">Gewässer ausschneiden ab Breite <output id="o_l_wmin"></output><input id="l_wmin" type="range" min="0" max="1.5" step="0.05" value="0.6"></label>
+    <label class="row sub">Größere Gewässer trotzdem ausschneiden (z. B. Wallgraben) <output id="o_l_wbig"></output><input id="l_wbig" type="range" min="0" max="60" step="1" value="12"></label>
     <label class="row sub">Schmalere Fleete, Kanäle, Gräben <span></span><select id="l_wthin" style="grid-column:1/-1"><option value="engrave" selected>gravieren (empfohlen)</option><option value="widen">auf Schnittbreite verbreitern</option><option value="drop">weglassen</option></select></label>
     <div class="chk"><input type="checkbox" id="l_fbridge" checked><label for="l_fbridge">Wehre &amp; Fußgängerbrücken als Holzsteg über das Wasser</label></div>
     <div class="chk"><input type="checkbox" id="l_streams" checked><label for="l_streams">Bäche &amp; Kanäle mitnehmen</label></div>
@@ -322,6 +323,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=44"></script>
+<script type="module" src="./js/app.js?v=45"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=44';
-import { fetchVT } from './vt.js?v=44';
-import { tileCache } from './data.js?v=44';
-import { makeWeserstadion } from './stadium.js?v=44';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=44';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=44';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=45';
+import { fetchVT } from './vt.js?v=45';
+import { tileCache } from './data.js?v=45';
+import { makeWeserstadion } from './stadium.js?v=45';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=45';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=45';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -410,11 +410,16 @@ async function buildLaser(p) {
       // decide per water body, so a moat (Wallanlagen) is either cut or engraved as a whole, never patchy
       const C = components(water, W, H), tc = new Int32Array(C.n);
       for (let i = 0; i < N; i++) if (thin[i]) tc[C.lab[i]]++;
-      const whole = new Uint8Array(C.n); for (let c = 0; c < C.n; c++) whole[c] = tc[c] > 0.5 * C.size[c] ? 1 : 0;
-      const sel = new Uint8Array(N); for (let i = 0; i < N; i++) if (water[i] && (whole[C.lab[i]] || thin[i])) sel[i] = 1;
+      // larger water bodies (Wallanlagen moat) are always cut: their thin stretches get widened to the cut width
+      const bigMin = Math.round((L.waterBigMM2 || 0) / (px * px)), big = new Uint8Array(C.n), whole = new Uint8Array(C.n);
+      for (let c = 0; c < C.n; c++) { big[c] = bigMin > 0 && C.size[c] >= bigMin ? 1 : 0; whole[c] = !big[c] && tc[c] > 0.5 * C.size[c] ? 1 : 0; }
+      const bigThin = new Uint8Array(N); let anyBig = false; for (let i = 0; i < N; i++) if (thin[i] && big[C.lab[i]]) { bigThin[i] = 1; anyBig = true; }
+      if (anyBig) wKeep = dilateR(bigThin, W, H, wr);
+      const sel = new Uint8Array(N); for (let i = 0; i < N; i++) if (water[i] && !big[C.lab[i]] && (whole[C.lab[i]] || thin[i])) sel[i] = 1;
       const near = dilateR(wo, W, H, 2);
       for (let i = 0; i < N; i++) if (sel[i]) water[i] = 0;
       if (mode === 'engrave') { waterEng = dilateR(sel, W, H, mm(0.08)); for (let i = 0; i < N; i++) if (near[i] && !sel[i] && !whole[C.lab[i]]) waterEng[i] = 0; }
+      if (wKeep) for (let i = 0; i < N; i++) if (wKeep[i]) { water[i] = 1; if (waterEng) waterEng[i] = 0; }
     }
   }
   // weirs and foot bridges stay as a wooden bar across the water (cut-able width), so they also tie islands to the shore
