@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=48';
-import { fetchVT } from './vt.js?v=48';
-import { tileCache } from './data.js?v=48';
-import { makeWeserstadion } from './stadium.js?v=48';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=48';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=48';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=49';
+import { fetchVT } from './vt.js?v=49';
+import { tileCache } from './data.js?v=49';
+import { makeWeserstadion } from './stadium.js?v=49';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=49';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=49';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -359,6 +359,9 @@ async function buildLaser(p) {
   const L = { ...p.laser };
   // plates only: no engraving and no decorative scoring (glue guides stay, they are their own switches)
   if (L.noEngrave && L.mode !== 'gray') Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: 'off', railScore: false });
+  // clean style: only the relief plus a few fine scored outlines (towns, optionally main roads), no area engraving
+  const CLEAN = L.style === 'clean' && L.mode !== 'gray';
+  if (CLEAN) Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: L.cleanRoads ? 'line' : 'off', lineCls: 'main', railScore: false, airEngrave: false, sportScore: false, waterThin: L.waterThin === 'engrave' ? 'drop' : L.waterThin });
   const NE = L.noEngrave && L.mode !== 'gray', fr = S.frame, f = S.feats, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
   const a = fr.wM / fr.hM, strip0 = p.title ? p.title.hMM : 0;
   let mapW = a >= 1 ? L.sizeMM : L.sizeMM * a, mapH = mapW / a;
@@ -400,7 +403,7 @@ async function buildLaser(p) {
   if (L.bldCloseMM > 0) bld = closeR(bld, W, H, mm(L.bldCloseMM / 2));
   if (L.bldMinMM2 > 0) bld = cleanSmall(bld, W, H, Math.max(1, Math.round(L.bldMinMM2 / (px * px))));
   const green = p.show.forest ? canvasMask(W, H, g => { polys(g, f.forest); polys(g, f.park || []); }) : new Uint8Array(N);
-  let pin = null; const pinOn = p.pin && p.pin.on && !NE;
+  let pin = null; const pinOn = p.pin && p.pin.on && !NE && !CLEAN;
   if (pinOn) {
     if (p.pin.shape === 'stadion' || p.pin.shape === 'modell') {
       const src = p.pin.shape === 'stadion' ? (STADIUM && STADIUM.size === p.pin.sizeMM ? STADIUM : (STADIUM = { ...makeWeserstadion(p.pin.sizeMM), size: p.pin.sizeMM })) : MODEL;
@@ -498,13 +501,17 @@ async function buildLaser(p) {
   const clipMap = ls => ls.flatMap(l => clipLine(l, F * px, F * px, (F + W) * px, (F + H) * px));
   const rail = L.railScore && p.show.rail ? clipMap(f.rail.filter(l => l.k === 'rail').map(l => vec(l.p))) : [];
   const route = p.route && GPX && !NE ? clipMap(GPX.map(seg => { const o = []; for (const [la, lo] of seg) { const [x, y] = fr.toXY(la, lo); o.push(vx(x), vy(y)); } return o; })) : [];
-  const roadLines = L.roadEngrave === 'line' ? clipMap(f.roads.filter(l => onEng(l)).map(l => vec(l.p))) : [];
+  const roadLines = L.roadEngrave === 'line' ? clipMap(f.roads.filter(l => onEng(l) && (!L.lineCls || cls(l) === L.lineCls)).map(l => vec(l.p))) : [];
+  // town outlines: built-up areas merged, small ones dropped, smoothed, scored as one fine line
+  const townLines = CLEAN && L.cleanTown && (f.settl || []).length ? (() => { let t = canvasMask(W, H, g => polys(g, f.settl));
+    t = openR(cleanSmall(closeR(t, W, H, mm(0.8)), W, H, Math.round(15 / (px * px))), W, H, mm(0.5));
+    return clipMap(maskRings(t, W, H, px, { ox: F, oy: F, minArea: 10, tol: 0.06, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]])); })() : [];
   // split polylines by the level they run on (relief mode)
   const levAt = (x, y) => { const c = Math.min(W - 1, Math.max(0, Math.floor(x / px - F))), r = Math.min(H - 1, Math.max(0, Math.floor(y / px - F))); return lev[r * W + c]; };
   const byLevel = ls => { const out = Array.from({ length: nlev }, () => []); for (const l of ls) { let cur = null, ck = -1;
     for (let i = 2; i < l.length; i += 2) { const k = levAt((l[i - 2] + l[i]) / 2, (l[i - 1] + l[i + 1]) / 2); if (k !== ck || !cur) { if (cur) out[ck].push(cur); cur = [l[i - 2], l[i - 1]]; ck = k; } cur.push(l[i], l[i + 1]); }
     if (cur) out[ck].push(cur); } return out; };
-  const railL = byLevel(rail), routeL = byLevel(route), roadL = byLevel(roadLines);
+  const railL = byLevel(rail), routeL = byLevel(route), roadL = byLevel(roadLines), townL = byLevel(townLines);
   // ---- plates (bottom -> top)
   const plates = [];
   const add = (name, mat, matName, m, fills = {}, ls = {}) => plates.push({ name, mat, matName, m, fills, lines: ls });
@@ -560,6 +567,7 @@ async function buildLaser(p) {
       if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
       ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
       if (roadL[k].length) ls.roadline = roadL[k];
+      if (townL[k].length) ls.townline = townL[k];
       add(L.mode === 'city' ? 'Land' : `Stufe ${k + 1} von ${nlev}`, matTone(k, nlev, L), L.mode === 'city' && (!L.matMode || L.matMode === 'wood') ? 'Holz (Pappel/Birke)' : matName(L), finish(pm), fills, ls);
       plates[plates.length - 1].eng = eng;
     }

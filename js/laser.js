@@ -272,6 +272,7 @@ export const LCOL = {
   runway: { c: '#606060', name: 'Gravur Fläche: Start- und Landebahnen' },
   apron: { c: '#A05000', name: 'Gravur Fläche: Vorfeld & Rollwege (leicht)' },
   sportline: { c: '#C080FF', name: 'Linie ritzen: Sportplätze & Stadien' },
+  townline: { c: '#FF60A0', name: 'Linie ritzen: Ortsumrisse (Clean-Stil)' },
   streetline: { c: '#FFB000', name: 'Linie ritzen: Fahrbahn-Mittellinie (Straßenplatte)' },
   streetedge: { c: '#808000', name: 'Linie ritzen: Straßen-Randkontur (Straßenplatte)' },
   water: { c: '#00B0F0', name: 'Gravur Fläche: Wasser' },

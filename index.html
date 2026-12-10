@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 48</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 49</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -284,7 +284,13 @@ aside>section.done>h2 b{background:var(--acc)}
   <section id="s9" data-m="laser">
     <h2><b>9</b>Gravur</h2>
     <div id="l_cutbox">
-      <div class="chk"><input type="checkbox" id="l_noeng"><label for="l_noeng"><b>Nur schneiden, keine Gravur</b> (auch kein Titel, keine Plattennummern; Klebehilfen bleiben schaltbar)</label></div>
+      <label class="row">Stil <span></span><select id="l_style" style="grid-column:1/-1"><option value="full" selected>Detailliert: Gebäude, Straßen, Wald, Flughafen …</option><option value="clean">Clean: nur Relief mit feinen Umrissen</option><option value="none">Nur schneiden, keine Gravur</option></select></label>
+      <input type="checkbox" id="l_noeng" hidden>
+      <div id="l_cleanbox" style="display:none">
+        <div class="chk"><input type="checkbox" id="l_ctown" checked><label for="l_ctown">Ortslagen als feinen Umriss ritzen</label></div>
+        <div class="chk"><input type="checkbox" id="l_croad"><label for="l_croad">Hauptstraßen als einzelne feine Linie ritzen</label></div>
+        <p class="note">Wasser bleibt ausgeschnitten, Titel bleibt auf dem Rahmen. Keine Flächengravur.</p>
+      </div>
       <div id="l_engbox">
       <label class="row">Kleinere Straßen <span></span><select id="l_road" style="grid-column:1/-1"><option value="fill" selected>als Fläche (Straßenbreite)</option><option value="line">als Linie ritzen (Mittellinie)</option><option value="off">nicht gravieren</option></select></label>
       <div class="chk"><input type="checkbox" id="l_bld" checked><label for="l_bld">Gebäude / Siedlung gravieren</label></div>
@@ -332,6 +338,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=48"></script>
+<script type="module" src="./js/app.js?v=49"></script>
 </body>
 </html>
