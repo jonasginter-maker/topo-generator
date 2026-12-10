@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 39</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 42</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -233,6 +233,8 @@ aside>section.done>h2 b{background:var(--acc)}
       <label class="row sub">Mindestbreite Straßen <output id="o_l_rmin"></output><input id="l_rmin" type="range" min="0.4" max="1.5" step="0.05" value="0.7"></label>
       <label class="row sub">Straßenbreite <output id="o_l_roadw"></output><input id="l_roadw" type="range" min="0.5" max="1.6" step="0.05" value="1"></label>
       <p class="note sub">Kleinere Straßen, die nicht auf der Platte sind, werden auf dem Land graviert oder geritzt (siehe Gravur).</p>
+      <div class="chk sub"><input type="checkbox" id="l_scenter" checked><label for="l_scenter">Fahrbahn-Mittellinie auf breiten Straßen ritzen</label></div>
+      <div class="chk sub"><input type="checkbox" id="l_sedge"><label for="l_sedge">Randkontur entlang aller Straßenkanten ritzen (gezeichneter Look)</label></div>
       <div class="chk sub"><input type="checkbox" id="l_main"><label for="l_main">Hauptstraßen als zusätzliche Platte obendrauf</label></div>
       <div class="chk sub"><input type="checkbox" id="l_loose"><label for="l_loose">lose Straßenstücke behalten</label></div>
       <label class="row sub">Kleinstes Teil <output id="o_l_minpiece"></output><input id="l_minpiece" type="range" min="2" max="100" step="2" value="20"></label>
@@ -281,6 +283,8 @@ aside>section.done>h2 b{background:var(--acc)}
       <div class="chk"><input type="checkbox" id="l_green" checked><label for="l_green">Wald &amp; Parks gravieren</label></div>
       <label class="row sub">Wald &amp; Parks als <span></span><select id="l_gstyle" style="grid-column:1/-1"><option value="hatch" selected>Schraffur (geritzte Linien)</option><option value="fill">Fläche (leicht graviert)</option></select></label>
       <label class="row sub">Schraffur-Abstand <output id="o_l_hatch"></output><input id="l_hatch" type="range" min="0.4" max="2" step="0.1" value="0.8"></label>
+      <div class="chk"><input type="checkbox" id="l_air" checked><label for="l_air">Flughafen gravieren (Bahnen tief, Vorfeld &amp; Rollwege leicht)</label></div>
+      <div class="chk"><input type="checkbox" id="l_sport" checked><label for="l_sport">Sportplätze, Stadien &amp; Laufbahnen als Kontur ritzen</label></div>
       <div class="chk"><input type="checkbox" id="l_rail" checked><label for="l_rail">Bahngleise als Linie ritzen</label></div>
       </div>
     </div>
@@ -312,6 +316,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=39"></script>
+<script type="module" src="./js/app.js?v=42"></script>
 </body>
 </html>

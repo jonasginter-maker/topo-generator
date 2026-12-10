@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=39';
-import { fetchVT } from './vt.js?v=39';
-import { tileCache } from './data.js?v=39';
-import { makeWeserstadion } from './stadium.js?v=39';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=39';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=39';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=42';
+import { fetchVT } from './vt.js?v=42';
+import { tileCache } from './data.js?v=42';
+import { makeWeserstadion } from './stadium.js?v=42';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=42';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=42';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -38,7 +38,7 @@ self.onmessage = async e => {
       const frame = makeFrame(m.lat, m.lon, m.wM, m.hM);
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, Math.max(m.wM, m.hM) / 2000, f => prog('Lade Höhendaten …', f * 0.4));
-      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [] };
+      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [], sport: [] };
       let src = 'osm';
       if (m.src === 'vt') {
         try {
@@ -324,7 +324,7 @@ const PLATE_CLS = { main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', '
 const MAT = { water: '#5d8fb8', street: '#ead7b5', main: '#f5ead2', frame: '#7d5d40', gray: '#c9a77f' };
 const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
 // preview tones = what the laser burns: dark for deep fills, lighter for shallow ones (no green on wood)
-const OVER = { bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
+const OVER = { runway: 'rgba(45,28,14,.8)', apron: 'rgba(60,38,20,.3)', bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
 
 function canvasMask(W, H, draw) {
   const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
@@ -365,15 +365,21 @@ async function buildLaser(p) {
   // laser road classes are independent of the 3D print's: the street plate takes plateCls, everything else is engraved/scored
   const cls = l => ROAD_CLASS[l.k], plateSet = new Set(PLATE_CLS[L.plateCls] || PLATE_CLS.mid);
   const streetOn = L.mode === 'city' && L.streetPlate && p.show.road;
-  const onPlate = l => p.show.road && plateSet.has(cls(l)), onEng = l => p.show.road && (!streetOn || !plateSet.has(cls(l)));
+  const AIRK = new Set(['runway', 'taxiway']);   // airport: engraved on the land, never part of the street plate
+  const onPlate = l => p.show.road && !AIRK.has(l.k) && plateSet.has(cls(l)), onEng = l => p.show.road && !AIRK.has(l.k) && (!streetOn || !plateSet.has(cls(l)));
   const sc = L.roadScale || 1;
   // street plate has its own minimum (thin 1.5–2 mm plywood), so the hierarchy motorway > main > side road survives
   const cutW = l => onPlate(l) ? Math.max(L.roadMinMM || 0.7, LROAD[l.k] * sc) : 0;
   const engW = l => onEng(l) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
   const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.5 : 0.35) : 0); }) : new Uint8Array(N);
-  const roadCut = canvasMask(W, H, g => { lines(g, f.roads, cutW); if (p.show.road) polys(g, f.apron); });
-  const mainCut = canvasMask(W, H, g => { lines(g, f.roads.filter(l => cls(l) === 'main'), cutW); if (p.show.road) polys(g, f.apron); });
-  const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (!streetOn && p.show.road) polys(g, f.apron); });
+  const roadCut = canvasMask(W, H, g => lines(g, f.roads, cutW));
+  const mainCut = canvasMask(W, H, g => lines(g, f.roads.filter(l => cls(l) === 'main'), cutW));
+  const roadEng = canvasMask(W, H, g => lines(g, f.roads, engW));
+  // airport: runways deep, taxiways and apron light; sports grounds as scored outline
+  const airOn = L.airEngrave && p.show.road && !NE;
+  const runway = airOn ? canvasMask(W, H, g => { lines(g, f.roads.filter(l => l.k === 'runway'), () => Math.max(0.6, 45 * px / cell)); polys(g, f.apron.filter(a => a.k === 'runway')); }) : null;
+  const apron = airOn ? canvasMask(W, H, g => { polys(g, f.apron); lines(g, f.roads.filter(l => l.k === 'taxiway'), () => 0.3); }) : null;
+  const sport = L.sportScore && !NE && (f.sport || []).length ? canvasMask(W, H, g => polys(g, f.sport)) : null;
   let bld = p.show.settl ? canvasMask(W, H, g => polys(g, S.buildings && f.bld.length ? f.bld : f.settl)) : new Uint8Array(N);
   // detail level: neighbouring buildings merge into blocks, tiny ones vanish (fewer laser moves, cleaner look)
   if (L.bldCloseMM > 0) bld = closeR(bld, W, H, mm(L.bldCloseMM / 2));
@@ -398,8 +404,14 @@ async function buildLaser(p) {
     const wo = openR(water, W, H, wr), thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = water[i] && !wo[i] ? 1 : 0;
     if (mode === 'widen') { wKeep = dilateR(thin, W, H, wr); for (let i = 0; i < N; i++) if (wKeep[i]) water[i] = 1; }
     else {
-      const near = dilateR(wo, W, H, 2); for (let i = 0; i < N; i++) if (thin[i]) water[i] = 0;
-      if (mode === 'engrave') { waterEng = dilateR(thin, W, H, mm(0.08)); for (let i = 0; i < N; i++) if (near[i] && !thin[i]) waterEng[i] = 0; }
+      // decide per water body, so a moat (Wallanlagen) is either cut or engraved as a whole, never patchy
+      const C = components(water, W, H), tc = new Int32Array(C.n);
+      for (let i = 0; i < N; i++) if (thin[i]) tc[C.lab[i]]++;
+      const whole = new Uint8Array(C.n); for (let c = 0; c < C.n; c++) whole[c] = tc[c] > 0.5 * C.size[c] ? 1 : 0;
+      const sel = new Uint8Array(N); for (let i = 0; i < N; i++) if (water[i] && (whole[C.lab[i]] || thin[i])) sel[i] = 1;
+      const near = dilateR(wo, W, H, 2);
+      for (let i = 0; i < N; i++) if (sel[i]) water[i] = 0;
+      if (mode === 'engrave') { waterEng = dilateR(sel, W, H, mm(0.08)); for (let i = 0; i < N; i++) if (near[i] && !sel[i] && !whole[C.lab[i]]) waterEng[i] = 0; }
     }
   }
   // weirs and foot bridges stay as a wooden bar across the water (cut-able width), so they also tie islands to the shore
@@ -515,7 +527,11 @@ async function buildLaser(p) {
         mH = new Uint8Array(N); const lw = Math.max(px, 0.25), k2 = Math.SQRT1_2;
         for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const i = r * W + c; if (gz[i] && (((c + r) * px * k2) % (sp * k2)) < lw) mH[i] = 1; }
       }
-      const eng = { deep: or(mB, mP), light: or(mR, mG, mW, mH) };
+      const mRw = runway ? and(runway, zone) : null, mAp = apron ? minus(and(apron, zone), runway, bld) : null;
+      if (mRw) fills.runway = fillRings(mRw);
+      if (mAp) fills.apron = fillRings(mAp);
+      if (sport) ls.sportline = maskRings(cleanSmall(and(sport, zone), W, H, Math.round(1 / (px * px))), W, H, px, { ox: F, oy: F, minArea: 0.8, tol: 0.05 }).map(r => [...r.p, r.p[0], r.p[1]]);
+      const eng = { deep: or(mB, mP, mRw), light: or(mR, mG, mW, mH, mAp) };
       if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
       ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
       if (roadL[k].length) ls.roadline = roadL[k];
@@ -533,6 +549,11 @@ async function buildLaser(p) {
           const C = components(inv, PW, PH, edge), minB = Math.round(L.blockMinMM2 / (px * px));
           for (let i = 0; i < PN; i++) if (inv[i] && !C.touch[C.lab[i]] && C.size[C.lab[i]] < minB) m[i] = 1; }
         add(name, mat, 'Holz, dünn (1,5–3 mm)', finish(m));
+        // finish on the street plate itself: carriageway centre line on wide roads, fine edge line inside every road
+        const ls = plates[plates.length - 1].lines;
+        if (L.streetCenter && !NE) ls.streetline = clipMap(f.roads.filter(l => onPlate(l) && (name !== 'Hauptstraßen' || cls(l) === 'main') && !/_link$/.test(l.k) && LROAD[l.k] * sc >= 0.95).map(l => vec(l.p)));
+        if (L.streetEdge && !NE) { const road = new Uint8Array(PN); for (let i = 0; i < PN; i++) road[i] = m[i] && !ring[i] ? 1 : 0;
+          ls.streetedge = maskRings(erodeR(road, PW, PH, mm(0.2)), PW, PH, px, { minArea: 0.05, tol: 0.04, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]]); }
       };
       net(roadCut, 'Straßen', MAT.street);
       if (L.mainPlate && L.plateCls !== 'main') net(mainCut, 'Hauptstraßen', MAT.main);

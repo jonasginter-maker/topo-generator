@@ -101,7 +101,7 @@ export async function fetchVT(frame, opt, progress, cache) {
   const b = frame.bbox(), tpl = await tileTemplate();
   const x0 = Math.floor(lon2tx(b.w, Z)), x1 = Math.floor(lon2tx(b.e, Z)), y0 = Math.floor(lat2ty(b.n, Z)), y1 = Math.floor(lat2ty(b.s, Z));
   const jobs = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push([x, y]);
-  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [] };
+  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [], sport: [] };
   let done = 0, fromCache = 0;
   const one = async ([tx, ty]) => {
     const key = `vt:${Z}/${tx}/${ty}`;
@@ -148,7 +148,7 @@ function addTile(L, tx, ty, frame, opt, feats) {
   for (const f of L.aeroway || []) {
     const c = f.tags.class;
     if (f.type === 2 && (c === 'runway' || c === 'taxiway')) lines(f, c, feats.roads);
-    else if (f.type === 3 && (c === 'apron' || c === 'runway' || c === 'taxiway')) feats.apron.push(polys(f));
+    else if (f.type === 3 && (c === 'apron' || c === 'runway' || c === 'taxiway')) { const pp = polys(f); pp.k = c; feats.apron.push(pp); }
   }
   for (const f of L.water || []) if (f.type === 3 && f.tags.class !== 'swimming_pool' && f.tags.brunnel !== 'tunnel') feats.wareas.push(polys(f));
   for (const f of L.waterway || []) {
@@ -158,6 +158,9 @@ function addTile(L, tx, ty, frame, opt, feats) {
   for (const f of L.landcover || []) { if (f.type !== 3) continue; if (f.tags.class === 'wood') feats.forest.push(polys(f)); else if (PARK.has(f.tags.subclass)) feats.park.push(polys(f)); }
   for (const f of L.park || []) if (f.type === 3 && PARK.has(f.tags.class)) feats.park.push(polys(f));
   for (const f of L.landuse || []) if (f.type === 3 && f.tags.class === 'cemetery') feats.park.push(polys(f));
+  // sports grounds (laser: scored outline)
+  for (const f of L.landuse || []) if (f.type === 3 && (f.tags.class === 'pitch' || f.tags.class === 'stadium' || f.tags.class === 'track')) feats.sport.push(polys(f));
+  for (const f of L.park || []) if (f.type === 3 && (f.tags.class === 'pitch' || f.tags.class === 'stadium' || f.tags.class === 'track' || f.tags.class === 'sports_centre')) feats.sport.push(polys(f));
   for (const f of L.landuse || []) if (f.type === 3 && SETTL.has(f.tags.class)) feats.settl.push(polys(f));
   if (opt.buildings) for (const f of L.building || []) if (f.type === 3) feats.bld.push(polys(f));
 }
