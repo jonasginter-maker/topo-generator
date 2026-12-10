@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=36';
-import { fetchVT } from './vt.js?v=36';
-import { tileCache } from './data.js?v=36';
-import { makeWeserstadion } from './stadium.js?v=36';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=36';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=36';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=38';
+import { fetchVT } from './vt.js?v=38';
+import { tileCache } from './data.js?v=38';
+import { makeWeserstadion } from './stadium.js?v=38';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=38';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=38';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -318,8 +318,8 @@ function drawPin(frame, W, H, pxMM, pin) {
 // darauf das ausgeschnittene Straßennetz am Rahmen, optional Hauptstraßen, oben ein Rahmen mit Titel.
 // Relief-Modus: eine Platte je Höhenstufe mit Passlinie der nächsten Stufe. Graustufen: ein PNG mit DPI.
 // cut widths in mm (street plate). Thin enough to read as a street network at 1:20.000–1:40.000, thick enough for 1.5–3 mm plywood
-const LROAD = { motorway: 1.6, trunk: 1.5, primary: 1.35, secondary: 1.1, tertiary: 1.0, unclassified: 0.8, residential: 0.8, living_street: 0.8,
-  runway: 2.0, taxiway: 0.9, motorway_link: 0.9, trunk_link: 0.9, primary_link: 0.9, secondary_link: 0.8, tertiary_link: 0.8 };
+const LROAD = { motorway: 1.3, trunk: 1.2, primary: 1.1, secondary: 0.95, tertiary: 0.85, unclassified: 0.7, residential: 0.7, living_street: 0.7,
+  runway: 1.8, taxiway: 0.75, motorway_link: 0.75, trunk_link: 0.75, primary_link: 0.7, secondary_link: 0.7, tertiary_link: 0.7 };
 const PLATE_CLS = { main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', 'minor'] };
 const MAT = { water: '#5d8fb8', street: '#ead7b5', main: '#f5ead2', frame: '#7d5d40', gray: '#c9a77f' };
 const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
@@ -367,9 +367,10 @@ async function buildLaser(p) {
   const streetOn = L.mode === 'city' && L.streetPlate && p.show.road;
   const onPlate = l => p.show.road && plateSet.has(cls(l)), onEng = l => p.show.road && (!streetOn || !plateSet.has(cls(l)));
   const sc = L.roadScale || 1;
-  const cutW = l => onPlate(l) ? Math.max(L.stegMM, LROAD[l.k] * sc) : 0;
+  // street plate has its own minimum (thin 1.5–2 mm plywood), so the hierarchy motorway > main > side road survives
+  const cutW = l => onPlate(l) ? Math.max(L.roadMinMM || 0.7, LROAD[l.k] * sc) : 0;
   const engW = l => onEng(l) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
-  const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.8 : 0.6) : 0); }) : new Uint8Array(N);
+  const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.5 : 0.35) : 0); }) : new Uint8Array(N);
   const roadCut = canvasMask(W, H, g => { lines(g, f.roads, cutW); if (p.show.road) polys(g, f.apron); });
   const mainCut = canvasMask(W, H, g => { lines(g, f.roads.filter(l => cls(l) === 'main'), cutW); if (p.show.road) polys(g, f.apron); });
   const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (!streetOn && p.show.road) polys(g, f.apron); });
@@ -389,12 +390,17 @@ async function buildLaser(p) {
   // water: no specks, no land slivers between water bodies (they would break out of the plate)
   // narrow water (Ochtum, ditches, park lakes) is only 0.3–0.6 mm wide at city scale and breaks into dashes:
   // close small gaps, widen everything thinner than the minimum width, then drop real specks
-  let water = water0, wKeep = null;
+  let water = water0, wKeep = null, waterEng = null;
   if (L.waterMinMM > 0) {
-    const wr = mm(L.waterMinMM / 2);
+    // below the cut width a slot neither drops out cleanly nor shows the acrylic: engrave it (default), widen it or drop it
+    const wr = mm(L.waterMinMM / 2), mode = NE && L.waterThin === 'engrave' ? 'drop' : L.waterThin || 'engrave';
     water = closeR(water, W, H, mm(0.3));
     const wo = openR(water, W, H, wr), thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = water[i] && !wo[i] ? 1 : 0;
-    wKeep = dilateR(thin, W, H, wr); for (let i = 0; i < N; i++) if (wKeep[i]) water[i] = 1;
+    if (mode === 'widen') { wKeep = dilateR(thin, W, H, wr); for (let i = 0; i < N; i++) if (wKeep[i]) water[i] = 1; }
+    else {
+      const near = dilateR(wo, W, H, 2); for (let i = 0; i < N; i++) if (thin[i]) water[i] = 0;
+      if (mode === 'engrave') { waterEng = dilateR(thin, W, H, mm(0.08)); for (let i = 0; i < N; i++) if (near[i] && !thin[i]) waterEng[i] = 0; }
+    }
   }
   // weirs and foot bridges stay as a wooden bar across the water (cut-able width), so they also tie islands to the shore
   if (L.footBridge && (f.footbridge || []).length) { const fb = canvasMask(W, H, g => lines(g, f.footbridge, () => Math.max(L.stegMM, 0.8))); for (let i = 0; i < N; i++) if (fb[i]) { water[i] = 0; if (wKeep) wKeep[i] = 0; } }
@@ -486,7 +492,7 @@ async function buildLaser(p) {
       const roadF = L.roadEngrave === 'fill' ? minus(and(roadEng, zone), streetPlate ? roadCut : null) : null;
       const mB = L.bldEngrave ? minus(and(bld, zone), roadF, water2) : null, mR = roadF ? minus(roadF, water2) : null;
       const gz = L.greenEngrave ? minus(and(green, zone), roadF, bld, water2) : null, hatch = L.greenStyle === 'hatch';
-      const mG = gz && !hatch ? gz : null, mW = !L.waterCut && p.show.water && !NE ? minus(and(water, zone), roadF) : null, mP = pin ? and(pin, zone) : null;
+      const mG = gz && !hatch ? gz : null, mW = !NE && p.show.water ? (!L.waterCut ? minus(and(water, zone), roadF) : waterEng ? minus(and(waterEng, zone), roadF) : null) : null, mP = pin ? and(pin, zone) : null;
       if (mB) fills.bld = fillRings(mB);
       if (mR) fills.road = fillRings(mR);
       if (mG) fills.green = fillRings(mG);
