@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 50</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 51</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -244,6 +244,7 @@ aside>section.done>h2 b{background:var(--acc)}
     </div>
     <div id="l_reliefbox" style="display:none">
       <p class="note">Stufen, Verteilung und Glättung stellst du unter <b>Gelände</b> ein. Gesamthöhe = Stufen × Materialstärke.</p>
+      <label class="row">Gewässer im Relief <span></span><select id="l_wdepth" style="grid-column:1/-1"><option value="step" selected>eine Stufe tief, folgt dem Gelände (natürlich)</option><option value="through">bis zur Wasser-Platte durchschneiden</option></select></label>
       <div class="chk"><input type="checkbox" id="l_guides" checked><label for="l_guides">Passlinie der nächsten Stufe ritzen (Klebehilfe)</label></div>
     </div>
   </section>
@@ -338,6 +339,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=50"></script>
+<script type="module" src="./js/app.js?v=51"></script>
 </body>
 </html>

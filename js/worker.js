@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=50';
-import { fetchVT } from './vt.js?v=50';
-import { tileCache } from './data.js?v=50';
-import { makeWeserstadion } from './stadium.js?v=50';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=50';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=50';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=51';
+import { fetchVT } from './vt.js?v=51';
+import { tileCache } from './data.js?v=51';
+import { makeWeserstadion } from './stadium.js?v=51';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=51';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=51';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -520,13 +520,17 @@ async function buildLaser(p) {
   if (L.mode === 'gray') {
     add('Relief (Graustufen)', MAT.gray, 'Holz/Acryl, Graustufen-Gravur', fullPlate());
   } else {
-    if (L.waterCut && count(water)) add('Wasser-Basis', MAT.water, 'blaues Acryl oder blau lackiertes MDF', fullPlate());
+    // relief: water lies on the level it flows through and is cut only one plate deep ('step'), stepping down the valley;
+    // 'through' cuts it down to the water base. A water base is only needed where water reaches the lowest level.
+    const stepWater = L.mode !== 'city' && L.waterDepth !== 'through';
+    const needBase = L.waterCut && (stepWater ? (() => { for (let i = 0; i < N; i++) if (water[i] && lev[i] === 0) return true; return false; })() : count(water) > 0);
+    if (needBase) add('Wasser-Basis', MAT.water, 'blaues Acryl oder blau lackiertes MDF', fullPlate());
     const streetPlate = streetOn;
     // final cut region of every level first, so the guide line on plate k is exactly the outline of plate k+1
     const regs = [];
     for (let k = 0; k < nlev; k++) {
       let reg = new Uint8Array(N); for (let i = 0; i < N; i++) reg[i] = lev[i] >= k ? 1 : 0;
-      if (water2) reg = minus(reg, water2);
+      if (water2) { if (stepWater) { for (let i = 0; i < N; i++) if (water2[i] && lev[i] === k) reg[i] = 0; } else reg = minus(reg, water2); }
       if (k > 0) reg = and(cleanSmall(openR(reg, W, H, mm(L.stegMM / 2)), W, H, Math.round(2 / (px * px))), regs[k - 1]);
       regs.push(reg);
     }

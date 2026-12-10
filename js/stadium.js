@@ -1,8 +1,8 @@
 // Stadion-Pin: Höhenfeld des Stadions + Flutlichtmasten in der Form des Modells
 // (schräger Rahmen aus zwei Stielen, Riegel, Lampenfeld oben). Zu feine Teile werden auf Düsenmaß gebracht;
 // passt ein Fenster nicht mehr zwischen die Stiele, wird der Mast dort massiv – nie ein dünner Stiel.
-import { columnMesh, fixChecker } from './core.js?v=50';
-import { WESER, MASTS, MAST } from './weserstadion.js?v=50';
+import { columnMesh, fixChecker } from './core.js?v=51';
+import { WESER, MASTS, MAST } from './weserstadion.js?v=51';
 
 const unb64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 function decodeHF(hf) {
