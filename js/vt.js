@@ -101,7 +101,7 @@ export async function fetchVT(frame, opt, progress, cache) {
   const b = frame.bbox(), tpl = await tileTemplate();
   const x0 = Math.floor(lon2tx(b.w, Z)), x1 = Math.floor(lon2tx(b.e, Z)), y0 = Math.floor(lat2ty(b.n, Z)), y1 = Math.floor(lat2ty(b.s, Z));
   const jobs = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push([x, y]);
-  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [] };
+  const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [] };
   let done = 0, fromCache = 0;
   const one = async ([tx, ty]) => {
     const key = `vt:${Z}/${tx}/${ty}`;
@@ -141,6 +141,8 @@ function addTile(L, tx, ty, frame, opt, feats) {
     let k = null;
     if (c === 'motorway' || c === 'trunk' || c === 'primary' || c === 'secondary' || c === 'tertiary') k = t.ramp ? c + '_link' : c;
     else if (c === 'minor') k = 'residential';
+    // foot/cycle bridges and paths over weirs (Weserwehr): only used by the laser as a wooden bar across the water
+    else if ((c === 'path' || c === 'track' || c === 'service') && t.brunnel === 'bridge') { lines(f, 'footbridge', feats.footbridge); continue; }
     if (k) for (const r of f.rings) if (r.length >= 4) feats.roads.push({ k, p: proj(r, f.extent), b: t.brunnel === 'bridge' });
   }
   for (const f of L.aeroway || []) {

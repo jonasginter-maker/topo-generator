@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=35';
-import { fetchVT } from './vt.js?v=35';
-import { tileCache } from './data.js?v=35';
-import { makeWeserstadion } from './stadium.js?v=35';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=35';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=35';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=36';
+import { fetchVT } from './vt.js?v=36';
+import { tileCache } from './data.js?v=36';
+import { makeWeserstadion } from './stadium.js?v=36';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=36';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=36';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -38,7 +38,7 @@ self.onmessage = async e => {
       const frame = makeFrame(m.lat, m.lon, m.wM, m.hM);
       prog('Lade Höhendaten …', 0);
       const dem = await fetchDEM(frame, Math.max(m.wM, m.hM) / 2000, f => prog('Lade Höhendaten …', f * 0.4));
-      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [] };
+      const feats = { roads: [], wlines: [], wareas: [], forest: [], settl: [], bld: [], rail: [], apron: [], park: [], footbridge: [] };
       let src = 'osm';
       if (m.src === 'vt') {
         try {
@@ -373,7 +373,10 @@ async function buildLaser(p) {
   const roadCut = canvasMask(W, H, g => { lines(g, f.roads, cutW); if (p.show.road) polys(g, f.apron); });
   const mainCut = canvasMask(W, H, g => { lines(g, f.roads.filter(l => cls(l) === 'main'), cutW); if (p.show.road) polys(g, f.apron); });
   const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (!streetOn && p.show.road) polys(g, f.apron); });
-  const bld = p.show.settl ? canvasMask(W, H, g => polys(g, S.buildings && f.bld.length ? f.bld : f.settl)) : new Uint8Array(N);
+  let bld = p.show.settl ? canvasMask(W, H, g => polys(g, S.buildings && f.bld.length ? f.bld : f.settl)) : new Uint8Array(N);
+  // detail level: neighbouring buildings merge into blocks, tiny ones vanish (fewer laser moves, cleaner look)
+  if (L.bldCloseMM > 0) bld = closeR(bld, W, H, mm(L.bldCloseMM / 2));
+  if (L.bldMinMM2 > 0) bld = cleanSmall(bld, W, H, Math.max(1, Math.round(L.bldMinMM2 / (px * px))));
   const green = p.show.forest ? canvasMask(W, H, g => { polys(g, f.forest); polys(g, f.park || []); }) : new Uint8Array(N);
   let pin = null; const pinOn = p.pin && p.pin.on && !NE;
   if (pinOn) {
@@ -393,7 +396,9 @@ async function buildLaser(p) {
     const wo = openR(water, W, H, wr), thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = water[i] && !wo[i] ? 1 : 0;
     wKeep = dilateR(thin, W, H, wr); for (let i = 0; i < N; i++) if (wKeep[i]) water[i] = 1;
   }
-  water = cleanSmall(water, W, H, Math.max(2, Math.round(1.5 / (px * px))));
+  // weirs and foot bridges stay as a wooden bar across the water (cut-able width), so they also tie islands to the shore
+  if (L.footBridge && (f.footbridge || []).length) { const fb = canvasMask(W, H, g => lines(g, f.footbridge, () => Math.max(L.stegMM, 0.8))); for (let i = 0; i < N; i++) if (fb[i]) { water[i] = 0; if (wKeep) wKeep[i] = 0; } }
+  water = cleanSmall(water, W, H, Math.max(2, Math.round((L.pondMinMM2 || 1.5) / (px * px))));
   let islands = 0;
   if (L.waterCut) {
     const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
@@ -437,8 +442,9 @@ async function buildLaser(p) {
   const minus = (x, ...ys) => { const o = Uint8Array.from(x); for (const y of ys) if (y) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 0; return o; };
   const or = (...ms) => { const a = ms.filter(Boolean); if (!a.length) return null; const o = Uint8Array.from(a[0]); for (const y of a.slice(1)) for (let i = 0; i < o.length; i++) if (y[i]) o[i] = 1; return o; };
   const count = m => { let n = 0; for (let i = 0; i < m.length; i++) n += m[i]; return n; };
-  const cutRings = m => maskRings(m, PW, PH, px, { grow: L.kerfMM / 2, minArea: 0.2, tol: 0.035, smooth: 2 });
-  const fillRings = m => maskRings(m, W, H, px, { ox: F, oy: F, minArea: 0.03, tol: 0.03 });
+  const tol = L.tolMM || 0.035;
+  const cutRings = m => maskRings(m, PW, PH, px, { grow: L.kerfMM / 2, minArea: 0.2, tol, smooth: 2 });
+  const fillRings = m => maskRings(m, W, H, px, { ox: F, oy: F, minArea: Math.max(0.03, (L.bldMinMM2 || 0) / 2), tol });
   // vectors: frame metres -> plate mm, clipped to the map window
   const vx = x => ((x + fr.hx) / cell + F) * px, vy = y => ((fr.hy - y) / cell + F) * px;   // same transform as the raster masks
   const vec = q => { const o = new Array(q.length); for (let i = 0; i < q.length; i += 2) { o[i] = vx(q[i]); o[i + 1] = vy(q[i + 1]); } return o; };
@@ -511,6 +517,11 @@ async function buildLaser(p) {
         let m = toPlate(src); if (F) for (let i = 0; i < PN; i++) if (ring[i]) m[i] = 1;
         const C = components(m, PW, PH, F ? ring : null), minC = Math.round(L.minPieceMM2 / (px * px));
         for (let i = 0; i < PN; i++) if (m[i]) { const c = C.lab[i]; if (F ? !C.touch[c] && (!L.streetLoose || C.size[c] < minC) : C.size[c] < minC) m[i] = 0; }
+        // small blocks enclosed by streets stay solid instead of being cut out as tiny holes
+        if (L.blockMinMM2 > 0) { const inv = new Uint8Array(PN); for (let i = 0; i < PN; i++) inv[i] = m[i] ? 0 : 1;
+          const edge = new Uint8Array(PN); for (let c = 0; c < PW; c++) { edge[c] = 1; edge[(PH - 1) * PW + c] = 1; } for (let r = 0; r < PH; r++) { edge[r * PW] = 1; edge[r * PW + PW - 1] = 1; }
+          const C = components(inv, PW, PH, edge), minB = Math.round(L.blockMinMM2 / (px * px));
+          for (let i = 0; i < PN; i++) if (inv[i] && !C.touch[C.lab[i]] && C.size[C.lab[i]] < minB) m[i] = 1; }
         add(name, mat, 'Holz, dünn (1,5–3 mm)', finish(m));
       };
       net(roadCut, 'Straßen', MAT.street);
@@ -559,7 +570,7 @@ async function buildLaser(p) {
     }
     let eng = 0; for (const rs of Object.values(pl.fills)) for (const r of rs) eng += r.area;
     let ln = 0; for (const l of Object.values(pl.lines)) ln += linesLength(l);
-    const st = { parts: C.n, loose: pl.loose.length, tabs, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
+    const st = { parts: C.n, loose: pl.loose.length, tabs, rings: pl.cut.length, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
     const name = `${String(i + 1).padStart(2, '0')} ${pl.name}`;
     const svg = plateSVG({ name, w: plateW, h: plateH, cut: cutSvg, cutOpen, holeOpen, fills: pl.fills, lines: pl.lines });
     // display copy: white sheet, the cut part filled in its material colour, hairlines drawn bold enough to see
