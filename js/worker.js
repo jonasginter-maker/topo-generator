@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=34';
-import { fetchVT } from './vt.js?v=34';
-import { tileCache } from './data.js?v=34';
-import { makeWeserstadion } from './stadium.js?v=34';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=34';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=34';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=35';
+import { fetchVT } from './vt.js?v=35';
+import { tileCache } from './data.js?v=35';
+import { makeWeserstadion } from './stadium.js?v=35';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=35';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=35';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -369,7 +369,7 @@ async function buildLaser(p) {
   const sc = L.roadScale || 1;
   const cutW = l => onPlate(l) ? Math.max(L.stegMM, LROAD[l.k] * sc) : 0;
   const engW = l => onEng(l) ? Math.max(0.2, LROAD[l.k] * 0.5 * sc) : 0;
-  const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : p.streams ? 0.6 : 0); }) : new Uint8Array(N);
+  const water0 = p.show.water ? canvasMask(W, H, g => { polys(g, f.wareas); lines(g, f.wlines, l => l.k === 'river' ? 1.2 : L.streams ? (l.k === 'canal' ? 0.8 : 0.6) : 0); }) : new Uint8Array(N);
   const roadCut = canvasMask(W, H, g => { lines(g, f.roads, cutW); if (p.show.road) polys(g, f.apron); });
   const mainCut = canvasMask(W, H, g => { lines(g, f.roads.filter(l => cls(l) === 'main'), cutW); if (p.show.road) polys(g, f.apron); });
   const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (!streetOn && p.show.road) polys(g, f.apron); });
@@ -384,7 +384,16 @@ async function buildLaser(p) {
   }
   lap('raster');
   // water: no specks, no land slivers between water bodies (they would break out of the plate)
-  let water = cleanSmall(water0, W, H, Math.max(2, Math.round(1.5 / (px * px))));
+  // narrow water (Ochtum, ditches, park lakes) is only 0.3–0.6 mm wide at city scale and breaks into dashes:
+  // close small gaps, widen everything thinner than the minimum width, then drop real specks
+  let water = water0, wKeep = null;
+  if (L.waterMinMM > 0) {
+    const wr = mm(L.waterMinMM / 2);
+    water = closeR(water, W, H, mm(0.3));
+    const wo = openR(water, W, H, wr), thin = new Uint8Array(N); for (let i = 0; i < N; i++) thin[i] = water[i] && !wo[i] ? 1 : 0;
+    wKeep = dilateR(thin, W, H, wr); for (let i = 0; i < N; i++) if (wKeep[i]) water[i] = 1;
+  }
+  water = cleanSmall(water, W, H, Math.max(2, Math.round(1.5 / (px * px))));
   let islands = 0;
   if (L.waterCut) {
     const land = new Uint8Array(N); for (let i = 0; i < N; i++) land[i] = water[i] ? 0 : 1;
@@ -402,6 +411,7 @@ async function buildLaser(p) {
       const C0 = components(lo, W, H, edge), isl = new Uint8Array(N); for (let i = 0; i < N; i++) if (lo[i] && !C0.touch[C0.lab[i]]) isl[i] = 1;
       const merged = closeR(isl, W, H, mm(L.islandMergeMM / 2)); for (let i = 0; i < N; i++) if (merged[i]) lo[i] = 1;
     }
+    if (wKeep) for (let i = 0; i < N; i++) if (wKeep[i]) lo[i] = 0;   // water width wins over land slivers
     for (let i = 0; i < N; i++) water[i] = lo[i] ? 0 : 1;
     // crumbs below the minimum area become water
     const C = components(lo, W, H, edge), minI = Math.round(L.islandMinMM2 / (px * px)), drop = new Uint8Array(C.n);

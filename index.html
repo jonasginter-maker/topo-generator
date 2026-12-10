@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 34</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 35</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -256,7 +256,9 @@ aside>section.done>h2 b{background:var(--acc)}
     <div id="l_holebox"><div class="chk"><input type="checkbox" id="l_holes"><label for="l_holes">Passlöcher Ø 3 mm in den Rahmenecken (Holzstifte, oberste Platte deckt sie ab)</label></div></div>
   </section>
   <section id="s8" data-m="laser">
-    <h2><b>8</b>Inseln &amp; Haltestege</h2>
+    <h2><b>8</b>Wasser, Inseln &amp; Haltestege</h2>
+    <label class="row">Mindestbreite Gewässer (schmale Flüsse, Gräben) <output id="o_l_wmin"></output><input id="l_wmin" type="range" min="0" max="1.5" step="0.1" value="0.8"></label>
+    <div class="chk"><input type="checkbox" id="l_streams" checked><label for="l_streams">Bäche &amp; Kanäle mitnehmen</label></div>
     <label class="row">Schmale Landstücke (Schleuseninsel, Molen) <span></span><select id="l_thin" style="grid-column:1/-1"><option value="widen" selected>auf Mindeststeg verbreitern</option><option value="drop">entfernen</option></select></label>
     <label class="row">Nahe Inseln zu einer verbinden <output id="o_l_merge"></output><input id="l_merge" type="range" min="0" max="5" step="0.25" value="1.5"></label>
     <label class="row">Inseln kleiner als … entfallen <output id="o_l_island"></output><input id="l_island" type="range" min="0" max="50" step="1" value="5"></label>
@@ -305,6 +307,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=34"></script>
+<script type="module" src="./js/app.js?v=35"></script>
 </body>
 </html>
