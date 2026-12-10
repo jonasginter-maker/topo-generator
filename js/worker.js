@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=47';
-import { fetchVT } from './vt.js?v=47';
-import { tileCache } from './data.js?v=47';
-import { makeWeserstadion } from './stadium.js?v=47';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=47';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=47';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=48';
+import { fetchVT } from './vt.js?v=48';
+import { tileCache } from './data.js?v=48';
+import { makeWeserstadion } from './stadium.js?v=48';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=48';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=48';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -322,6 +322,18 @@ const LROAD = { motorway: 1.3, trunk: 1.2, primary: 1.1, secondary: 0.95, tertia
   runway: 1.8, taxiway: 0.75, motorway_link: 0.75, trunk_link: 0.75, primary_link: 0.7, secondary_link: 0.7, tertiary_link: 0.7 };
 const PLATE_CLS = { main: ['main'], mid: ['main', 'mid'], all: ['main', 'mid', 'minor'] };
 const MAT = { water: '#5d8fb8', street: '#ead7b5', main: '#f5ead2', frame: '#7d5d40', gray: '#c9a77f' };
+// material colours for preview and 3D: wood, one-colour card in tones, or hypsometric card colours
+const hexRgb = h => { const v = parseInt((h || '#4a6b82').slice(1), 16); return [v >> 16 & 255, v >> 8 & 255, v & 255]; };
+const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgbS = c => `rgb(${c.join(',')})`;
+const HYPS = ['#3f6b45', '#6f9a58', '#a9c27a', '#e0d99a', '#d8b47c', '#b8875a', '#8f6347', '#efe9e1'].map(hexRgb);
+function matTone(k, n, L) {
+  const t0 = n > 1 ? k / (n - 1) : 0, t = L.matInvert ? 1 - t0 : t0;
+  if (L.matMode === 'card') { const b = hexRgb(L.matColor); return rgbS(mixC(mixC(b, [0, 0, 0], 0.45), mixC(b, [255, 255, 255], 0.62), t)); }
+  if (L.matMode === 'hyps') { const x = t * (HYPS.length - 1), i = Math.min(HYPS.length - 2, Math.floor(x)); return rgbS(mixC(HYPS[i], HYPS[i + 1], x - i)); }
+  return woodTone(k, n);
+}
+const matName = L => L.matMode === 'wood' || !L.matMode ? 'Holz' : `Karton ${String(L.thickMM).replace('.', ',')} mm` + (L.matMode === 'card' ? ' (Farbtöne)' : ' (farbig)');
 const woodTone = (k, n) => { const t = n > 1 ? k / (n - 1) : 0; const a = [176, 134, 92], b = [226, 196, 150]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
 // preview tones = what the laser burns: dark for deep fills, lighter for shallow ones (no green on wood)
 const OVER = { runway: 'rgba(45,28,14,.8)', apron: 'rgba(60,38,20,.3)', bld: 'rgba(50,30,15,.8)', road: 'rgba(60,38,20,.5)', green: 'rgba(70,45,25,.32)', water: 'rgba(60,38,20,.4)', text: 'rgba(40,25,12,.88)', pin: 'rgba(45,25,12,.9)' };
@@ -548,7 +560,7 @@ async function buildLaser(p) {
       if (k + 1 < nlev && L.guides) ls.score = maskRings(nxt, W, H, px, { ox: F, oy: F, minArea: 0.5, tol: 0.03 }).map(r => [...r.p, r.p[0], r.p[1]]);
       ls.score = [...(ls.score || []), ...railL[k], ...routeL[k]];
       if (roadL[k].length) ls.roadline = roadL[k];
-      add(L.mode === 'city' ? 'Land' : `Stufe ${k + 1} von ${nlev}`, woodTone(k, nlev), L.mode === 'city' ? 'Holz (Pappel/Birke)' : 'Holz', finish(pm), fills, ls);
+      add(L.mode === 'city' ? 'Land' : `Stufe ${k + 1} von ${nlev}`, matTone(k, nlev, L), L.mode === 'city' && (!L.matMode || L.matMode === 'wood') ? 'Holz (Pappel/Birke)' : matName(L), finish(pm), fills, ls);
       plates[plates.length - 1].eng = eng;
     }
     if (streetPlate) {
@@ -578,10 +590,10 @@ async function buildLaser(p) {
         if (L.streetEdge && !NE) { const road = new Uint8Array(PN); for (let i = 0; i < PN; i++) road[i] = m[i] && !ring[i] ? 1 : 0;
           ls.streetedge = maskRings(erodeR(road, PW, PH, mm(0.2)), PW, PH, px, { minArea: 0.05, tol: 0.04, smooth: 3 }).map(r => [...r.p, r.p[0], r.p[1]]); }
       };
-      net(roadCut, 'Straßen', MAT.street);
-      if (L.mainPlate && L.plateCls !== 'main') net(mainCut, 'Hauptstraßen', MAT.main);
+      net(roadCut, 'Straßen', L.matMode && L.matMode !== 'wood' ? matTone(nlev, nlev + 1, L) : MAT.street);
+      if (L.mainPlate && L.plateCls !== 'main') net(mainCut, 'Hauptstraßen', L.matMode && L.matMode !== 'wood' ? matTone(nlev + 1, nlev + 1, L) : MAT.main);
     }
-    if (L.mode === 'city' && L.framePlate && F) add('Rahmen', MAT.frame, 'Holz, dunkel', finish(Uint8Array.from(ring)));
+    if (L.mode === 'city' && L.framePlate && F) add('Rahmen', L.matMode && L.matMode !== 'wood' ? matTone(0, 2, { ...L, matInvert: false }) : MAT.frame, L.matMode && L.matMode !== 'wood' ? matName(L) + ', dunkelster Ton' : 'Holz, dunkel', finish(Uint8Array.from(ring)));
   }
   // dowel holes stay hidden: the uppermost plate is not drilled, it covers the pins
   if (holes && plates.length > 1) { const t = plates[plates.length - 1]; for (let i = 0; i < PN; i++) if (holes[i] && ring[i]) t.m[i] = 1; }

@@ -98,11 +98,11 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 47</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 48</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
-    <div class="mcards"><button type="button" data-m="print" aria-pressed="true"><b>3D-Druck</b><span>Stufenkarte für Bambu / Orca, mehrfarbig</span></button><button type="button" data-m="laser" aria-pressed="false"><b>Laser</b><span>Gestapelte Holz-/Acrylplatten für Bambu R1</span></button></div>
+    <div class="mcards"><button type="button" data-m="print" aria-pressed="true"><b>3D-Druck</b><span>Stufenkarte für Bambu / Orca, mehrfarbig</span></button><button type="button" data-m="laser" aria-pressed="false"><b>Laser</b><span>Gestapelte Platten aus Holz, Karton oder Acryl für Bambu R1</span></button></div>
     <input type="hidden" id="umode" value="print">
   </div>
   <section id="s1" data-m="both">
@@ -256,7 +256,12 @@ aside>section.done>h2 b{background:var(--acc)}
     <label class="row">Kartengröße (längste Seite, ohne Rahmen) <output id="o_l_size"></output><input id="l_size" type="range" min="80" max="580" step="5" value="250"></label>
     <label class="row">Rahmen / Rand <output id="o_l_frame"></output><input id="l_frame" type="range" min="0" max="25" step="1" value="10"></label>
     <p class="note" id="l_sizenote"></p>
-    <label class="row">Materialstärke je Platte <output id="o_l_thick"></output><input id="l_thick" type="range" min="1" max="6" step="0.5" value="3"></label>
+    <label class="row">Material <span></span><select id="l_mat" style="grid-column:1/-1"><option value="wood" selected>Holz (Pappel / Birke)</option><option value="card">Karton, eine Farbe in Tönen</option><option value="hyps">Karton farbig (Grün → Braun → Weiß)</option></select></label>
+    <div id="l_matbox" class="sub" style="display:none">
+      <label class="chk" id="l_matcolrow">Grundfarbe <input type="color" id="l_matcol" value="#4a6b82" style="width:48px;height:28px;padding:0;border:0;background:none"></label>
+      <div class="chk"><input type="checkbox" id="l_matinv"><label for="l_matinv">umkehren (unten hell, oben dunkel)</label></div>
+    </div>
+    <label class="row">Materialstärke je Platte <output id="o_l_thick"></output><input id="l_thick" type="range" min="0.5" max="6" step="0.1" value="3"></label>
     <label class="row">Schnittbreite (Kerf, mit Testschnitt prüfen) <output id="o_l_kerf"></output><input id="l_kerf" type="range" min="0" max="0.4" step="0.01" value="0.15"></label>
     <label class="row">Mindeststeg (schmalste Holzbrücke) <output id="o_l_steg"></output><input id="l_steg" type="range" min="0.5" max="3" step="0.1" value="0.9"></label>
     <label class="row">Detail <output id="o_l_detail"></output><input id="l_detail" type="range" min="0.05" max="0.25" step="0.01" value="0.1"></label>
@@ -327,6 +332,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=47"></script>
+<script type="module" src="./js/app.js?v=48"></script>
 </body>
 </html>
