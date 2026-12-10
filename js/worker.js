@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=33';
-import { fetchVT } from './vt.js?v=33';
-import { tileCache } from './data.js?v=33';
-import { makeWeserstadion } from './stadium.js?v=33';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=33';
-import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=33';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=34';
+import { fetchVT } from './vt.js?v=34';
+import { tileCache } from './data.js?v=34';
+import { makeWeserstadion } from './stadium.js?v=34';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=34';
+import { tabRing, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, plateSVG, pngWithDPI } from './laser.js?v=34';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -344,7 +344,10 @@ function blit(dst, DW, DH, src, sw, sh, cx, cy) {
 }
 
 async function buildLaser(p) {
-  const L = p.laser, fr = S.frame, f = S.feats, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
+  const L = { ...p.laser };
+  // plates only: no engraving and no decorative scoring (glue guides stay, they are their own switches)
+  if (L.noEngrave && L.mode !== 'gray') Object.assign(L, { bldEngrave: false, greenEngrave: false, roadEngrave: 'off', railScore: false });
+  const NE = L.noEngrave && L.mode !== 'gray', fr = S.frame, f = S.feats, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
   const a = fr.wM / fr.hM, strip0 = p.title ? p.title.hMM : 0;
   let mapW = a >= 1 ? L.sizeMM : L.sizeMM * a, mapH = mapW / a;
   let px = L.detailMM;
@@ -372,8 +375,8 @@ async function buildLaser(p) {
   const roadEng = canvasMask(W, H, g => { lines(g, f.roads, engW); if (!streetOn && p.show.road) polys(g, f.apron); });
   const bld = p.show.settl ? canvasMask(W, H, g => polys(g, S.buildings && f.bld.length ? f.bld : f.settl)) : new Uint8Array(N);
   const green = p.show.forest ? canvasMask(W, H, g => { polys(g, f.forest); polys(g, f.park || []); }) : new Uint8Array(N);
-  let pin = null;
-  if (p.pin && p.pin.on) {
+  let pin = null; const pinOn = p.pin && p.pin.on && !NE;
+  if (pinOn) {
     if (p.pin.shape === 'stadion' || p.pin.shape === 'modell') {
       const src = p.pin.shape === 'stadion' ? (STADIUM && STADIUM.size === p.pin.sizeMM ? STADIUM : (STADIUM = { ...makeWeserstadion(p.pin.sizeMM), size: p.pin.sizeMM })) : MODEL;
       if (src) pin = placeModel(fr, W, H, px, p.pin, src).foot;
@@ -431,7 +434,7 @@ async function buildLaser(p) {
   const vec = q => { const o = new Array(q.length); for (let i = 0; i < q.length; i += 2) { o[i] = vx(q[i]); o[i + 1] = vy(q[i + 1]); } return o; };
   const clipMap = ls => ls.flatMap(l => clipLine(l, F * px, F * px, (F + W) * px, (F + H) * px));
   const rail = L.railScore && p.show.rail ? clipMap(f.rail.filter(l => l.k === 'rail').map(l => vec(l.p))) : [];
-  const route = p.route && GPX ? clipMap(GPX.map(seg => { const o = []; for (const [la, lo] of seg) { const [x, y] = fr.toXY(la, lo); o.push(vx(x), vy(y)); } return o; })) : [];
+  const route = p.route && GPX && !NE ? clipMap(GPX.map(seg => { const o = []; for (const [la, lo] of seg) { const [x, y] = fr.toXY(la, lo); o.push(vx(x), vy(y)); } return o; })) : [];
   const roadLines = L.roadEngrave === 'line' ? clipMap(f.roads.filter(l => onEng(l)).map(l => vec(l.p))) : [];
   // split polylines by the level they run on (relief mode)
   const levAt = (x, y) => { const c = Math.min(W - 1, Math.max(0, Math.floor(x / px - F))), r = Math.min(H - 1, Math.max(0, Math.floor(y / px - F))); return lev[r * W + c]; };
@@ -467,7 +470,7 @@ async function buildLaser(p) {
       const roadF = L.roadEngrave === 'fill' ? minus(and(roadEng, zone), streetPlate ? roadCut : null) : null;
       const mB = L.bldEngrave ? minus(and(bld, zone), roadF, water2) : null, mR = roadF ? minus(roadF, water2) : null;
       const gz = L.greenEngrave ? minus(and(green, zone), roadF, bld, water2) : null, hatch = L.greenStyle === 'hatch';
-      const mG = gz && !hatch ? gz : null, mW = !L.waterCut && p.show.water ? minus(and(water, zone), roadF) : null, mP = pin ? and(pin, zone) : null;
+      const mG = gz && !hatch ? gz : null, mW = !L.waterCut && p.show.water && !NE ? minus(and(water, zone), roadF) : null, mP = pin ? and(pin, zone) : null;
       if (mB) fills.bld = fillRings(mB);
       if (mR) fills.road = fillRings(mR);
       if (mG) fills.green = fillRings(mG);
@@ -511,7 +514,7 @@ async function buildLaser(p) {
   // title on the top plate's strip, plate numbers in the frame (covered by the next plate)
   // the title goes onto the uppermost plate that still covers the title strip (without a frame the street plates don't)
   let top = plates[plates.length - 1];
-  if (p.title && SX) {
+  if (p.title && SX && !NE) {
     const t = drawTitle(W, SX, px, p.title), tm = new Uint8Array(PN);
     for (let r = 0; r < SX; r++) for (let c = 0; c < W; c++) if (t[r * W + c]) tm[(F + H + r) * PW + F + c] = 1;
     const need = count(tm) * 0.9;
@@ -519,7 +522,7 @@ async function buildLaser(p) {
     top.engText = and(tm, top.m);
     top.fills.text = maskRings(top.engText, PW, PH, px, { minArea: 0.02, tol: 0.02 });
   }
-  if (L.mode !== 'gray' && F * px >= 4) plates.forEach((pl, i) => { if (pl === top) return;
+  if (L.mode !== 'gray' && !NE && F * px >= 4) plates.forEach((pl, i) => { if (pl === top) return;
     const t = textMask(String(i + 1), Math.min(F * px * 0.6, 5), px), m = new Uint8Array(PN); blit(m, PW, PH, t.m, t.w, t.h, PW / 2, PH - F / 2);
     pl.fills.text = [...(pl.fills.text || []), ...maskRings(and(m, pl.m), PW, PH, px, { minArea: 0.01, tol: 0.02 })]; });
   // ---- cut contours; loose pieces (every outer ring except the plate itself) get holding tabs

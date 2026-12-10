@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 33</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 34</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -267,12 +267,15 @@ aside>section.done>h2 b{background:var(--acc)}
   <section id="s9" data-m="laser">
     <h2><b>9</b>Gravur</h2>
     <div id="l_cutbox">
+      <div class="chk"><input type="checkbox" id="l_noeng"><label for="l_noeng"><b>Nur schneiden, keine Gravur</b> (auch kein Titel, keine Plattennummern; Klebehilfen bleiben schaltbar)</label></div>
+      <div id="l_engbox">
       <label class="row">Kleinere Straßen <span></span><select id="l_road" style="grid-column:1/-1"><option value="fill" selected>als Fläche (Straßenbreite)</option><option value="line">als Linie ritzen (Mittellinie)</option><option value="off">nicht gravieren</option></select></label>
       <div class="chk"><input type="checkbox" id="l_bld" checked><label for="l_bld">Gebäude / Siedlung gravieren</label></div>
       <div class="chk"><input type="checkbox" id="l_green" checked><label for="l_green">Wald &amp; Parks gravieren</label></div>
       <label class="row sub">Wald &amp; Parks als <span></span><select id="l_gstyle" style="grid-column:1/-1"><option value="hatch" selected>Schraffur (geritzte Linien)</option><option value="fill">Fläche (leicht graviert)</option></select></label>
       <label class="row sub">Schraffur-Abstand <output id="o_l_hatch"></output><input id="l_hatch" type="range" min="0.4" max="2" step="0.1" value="0.8"></label>
       <div class="chk"><input type="checkbox" id="l_rail" checked><label for="l_rail">Bahngleise als Linie ritzen</label></div>
+      </div>
     </div>
     <div id="l_graybox" style="display:none">
       <div class="chk"><input type="checkbox" id="l_gterr"><label for="l_gterr">in Stufen statt stufenlos</label></div>
@@ -302,6 +305,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=33"></script>
+<script type="module" src="./js/app.js?v=34"></script>
 </body>
 </html>
