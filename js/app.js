@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=53';
-import { geocode } from './data.js?v=53';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=53';
-import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=53';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=54';
+import { geocode } from './data.js?v=54';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=54';
+import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=54';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -47,7 +47,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=53', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=54', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -525,6 +525,17 @@ function applyPreset(extra, palette, view, pin) {
 }
 $('pre_bremen').onclick = () => applyPreset({ pin_on: false }, 'Schwarzplan', { lat: 53.0775, lon: 8.8200, z: 12 }, null);
 $('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 30, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
+// Rüdiger: Berlin-Mariendorf, Skutaristraße, city plates in wood with heart pin at the house (pin position preliminary until house number is known)
+$('pre_ruediger').onclick = () => {
+  applyDefaults({ v: { umode: 'laser', fmt: '1', side: 3, src: 'vt', bld: true, sh_forest: true, sh_settl: true, sh_water: true, streams: true, sh_road: true, sh_rail: true,
+    title_on: false, route_on: false, pin_on: true, pin_shape: 'herz', pin_size: 8,
+    l_mode: 'city', l_dlevel: 'normal', l_mat: 'wood', l_thick: 3, l_kerf: 0.15, l_size: 270, l_frame: 12,
+    l_style: 'full', l_water: true, l_tabs: true, l_holes: true, l_break: false },
+    dist: 'equal', view: { lat: 52.4459, lon: 13.4033, z: 15 }, pin: { lat: 52.4459, lon: 13.4033 } });
+  $('q').value = 'Skutaristraße, Berlin-Mariendorf'; st.loaded = false; st.laser = null; laserReset();
+  setMode('laser'); pinUI(); laserUI(); tileNote(); drawMap(); setTab('map');
+  status('Vorlage Rüdiger gesetzt: Berlin-Mariendorf, 3 km, Holzplatten mit Herz-Pin – Pin auf die Hausnummer schieben, dann „Daten laden“.');
+};
 // Alina style: Wuppertal-Cronenberg as a pure relief in 1 mm card, 14 levels, no engraving (laser)
 $('pre_alina').onclick = () => {
   applyDefaults({ v: { umode: 'laser', fmt: '1', side: 6, src: 'vt', bld: false, levels: 14, smooth: 150, island: 4,
@@ -708,7 +719,7 @@ for (const id of ['lbl_png', 'lbl_png2']) $(id).onclick = async () => save(new B
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00C060', 'Linie ritzen – Wald & Parks (Schraffur)'], ['#606060', 'Gravur Fläche – Start- und Landebahnen'], ['#A05000', 'Gravur Fläche – Vorfeld & Rollwege (leicht)'], ['#C080FF', 'Linie ritzen – Sportplätze & Stadien'], ['#FF60A0', 'Linie ritzen – Ortsumrisse (Clean-Stil)'], ['#806040', 'Gravur Fläche – Siedlungsfläche (leicht)'], ['#FFB000', 'Linie ritzen – Fahrbahnmarkierung & Brückenköpfe (Straßenplatte)'], ['#808000', 'Linie ritzen – Straßen-Randkontur (Straßenplatte)'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 53)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 54)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
     : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${L.breakFrame ? 'Montagerahmen: Karte und Rahmen sind getrennt geschnitten und nur über Haltestege verbunden. Alle Platten über die Pins in den Rahmenecken stapeln und verkleben, danach die Rahmen an den Haltestegen abbrechen – übrig bleibt die rahmenlose Karte.\n' : ''}${L.holes && !L.breakFrame ? 'Passlöcher Ø 3 mm in den Rahmenecken aller Platten außer der obersten: beim Verleimen Holzstifte einstecken (Länge höchstens Gesamthöhe minus oberste Platte), die oberste Platte deckt sie ab.\n' : ''}\n`) +
     `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nQuellenangabe: quellen-label.svg (zusätzlich lasern oder drucken und auf die Rückseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
@@ -765,7 +776,7 @@ function uxRefresh() {
   const v = visSecs(); v.forEach((x, i) => { x.querySelector('h2 b').textContent = i + 1; x.querySelector('.next').style.display = i === v.length - 1 ? 'none' : ''; });
   $('modesw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('tab').querySelectorAll('button').forEach(b => { b.style.display = b.dataset.v === 'laser' && m === 'print' ? 'none' : ''; if (b.dataset.v === 'view') b.textContent = m === 'laser' ? '3D-Stapel' : '3D-Vorschau'; });
-  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 53';
+  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 54';
   uxSums();
 }
 const optText = id => { const el = $(id); return el && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : ''; };
