@@ -610,7 +610,25 @@ export function checkMesh(m) {
 
 // ---------------------------------------------------------------- build all parts
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
-export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = null) {
+export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = null, keep = null) {
+  if (keep) {
+    // cells outside this tile are empty; an empty cell next to a diagonal pair that is higher than the fourth cell would give
+    // a non-manifold edge in the body: drop one cell of that pair (it sits in the 0.2 mm seam gap anyway)
+    const N = W * H, u = mm => Math.round(mm * 10), step = u(p.stepMM), base = u(p.baseMM);
+    const top = i => base + lev[i] * step;
+    for (let it = 0; it < 20; it++) {
+      let ch = 0;
+      for (let r = 0; r < H - 1; r++) for (let c = 0; c < W - 1; c++) {
+        const q = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];   // A B D C around the block
+        let e = -1, ne = 0; for (let k = 0; k < 4; k++) if (!keep[q[k]]) { e = k; ne++; }
+        if (ne === 2) { if (keep[q[0]] && keep[q[2]] || keep[q[1]] && keep[q[3]]) { keep[keep[q[0]] ? q[0] : q[1]] = 0; ch++; } continue; }
+        if (ne !== 1) continue;
+        const a = q[(e + 1) % 4], o = q[(e + 2) % 4], b = q[(e + 3) % 4];   // o is opposite the empty cell
+        if (Math.min(top(a), top(b)) > top(o) || Math.max(top(a), top(b)) < top(o)) { keep[a] = 0; ch++; }
+      }
+      if (!ch) break;
+    }
+  }
   const N = W * H, u = mm => Math.round(mm * 10);
   const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge', 'bridge2'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
@@ -623,6 +641,7 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = n
   let pinTop = 0; for (let i = 0; i < N; i++) if (role[i] === 6) pinTop = Math.max(pinTop, base + lev[i] * step + u(p.pin.heightMM));
   const pinG = (key, color, roleName) => { if (!groups.has(key)) groups.set(key, { B: new Int32Array(N), T: new Int32Array(N), color, roles: new Set([roleName]) }); return groups.get(key); };
   for (let i = 0; i < N; i++) {
+    if (keep && !keep[i]) continue;
     const r = role[i], zt = base + lev[i] * step;
     if (!r) { T0[i] = zt; continue; }
     if (r === 6) {
@@ -651,7 +670,7 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = n
     if (!g) { g = { B: new Int32Array(N), T: new Int32Array(N), color: p.colors[RN[r]], roles: new Set() }; groups.set(key, g); }
     g.B[i] = lo; g.T[i] = hi; g.roles.add(RN[r]);
   }
-  const parts = { body: { mesh: columnMesh(B0, T0, W, H, p.pxMM, 0.1, true), color: p.colors.body, roles: ['body', ...RN.filter((k, r) => r && p.colors[k] && !own[r])] } };
+  const parts = { body: { mesh: columnMesh(B0, T0, W, H, p.pxMM, 0.1, !keep), color: p.colors.body, roles: ['body', ...RN.filter((k, r) => r && p.colors[k] && !own[r])] } };
   for (const [key, g] of groups) parts[key] = { mesh: columnMesh(g.B, g.T, W, H, p.pxMM, 0.1, false), color: g.color, roles: [...g.roles] };
   return parts;
 }

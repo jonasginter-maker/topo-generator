@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 60</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 61</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -107,7 +107,7 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
   <section id="s1" data-m="both">
     <h2><b>1</b>Ort &amp; Ausschnitt</h2>
-    <div class="btns" style="margin:0 0 8px"><button type="button" id="pre_bremen">Vorlage: Bremen Mitte</button><button type="button" id="pre_werder">Vorlage: Bremen Werder</button><button type="button" id="pre_game">Vorlage: Bremer Altstadt (Spiel-Look, 3D-Druck)</button><button type="button" id="pre_alina">Vorlage: Wuppertal (Alina, Laser)</button><button type="button" id="pre_ruediger">Vorlage: Berlin (Rüdiger, Laser)</button></div>
+    <div class="btns" style="margin:0 0 8px"><button type="button" id="pre_bremen">Vorlage: Bremen Mitte</button><button type="button" id="pre_werder">Vorlage: Bremen Werder</button><button type="button" id="pre_game">Vorlage: Bremer Altstadt (Spiel-Look, 3D-Druck)</button><button type="button" id="pre_game2">Vorlage: Bremer Altstadt XL (2 × 2 Kacheln, 43 cm)</button><button type="button" id="pre_alina">Vorlage: Wuppertal (Alina, Laser)</button><button type="button" id="pre_ruediger">Vorlage: Berlin (Rüdiger, Laser)</button></div>
     <form id="sform"><input id="q" type="search" placeholder="Ort suchen, z. B. Wuppertal Cronenberg" autocomplete="off"></form>
     <ul class="results" id="res"></ul>
     <label class="row">Format <span></span><select id="fmt" style="grid-column:1/-1">
@@ -130,6 +130,7 @@ aside>section.done>h2 b{background:var(--acc)}
       <option value="256" selected>Bambu P1P / P1S / X1 / A1 (256 × 256 mm)</option><option value="180">Bambu A1 mini (180 × 180 mm)</option></select></label>
     <label class="row">Gesamtgröße (Höhe inkl. Titel) <output id="o_model"></output><input id="model" type="range" min="60" max="660" step="2" value="220"></label>
     <p class="note" id="tilenote"></p>
+    <div class="chk"><input type="checkbox" id="seams" checked><label for="seams">Kachelfugen entlang Straßen und Wasser legen statt gerade durch Häuser (0,2 mm Fuge, Kacheln greifen ineinander)</label></div>
     <label class="row">Stufenanzahl <output id="o_levels"></output><input id="levels" type="range" min="3" max="20" step="1" value="9"></label>
     <div class="seg" id="dist"><button data-v="equal" aria-pressed="true">gleiche Höhenschritte</button><button data-v="area" aria-pressed="false">gleiche Fläche je Stufe</button></div>
     <label class="row">Stufenhöhe <output id="o_step"></output><input id="step" type="range" min="0.4" max="3" step="0.2" value="1.2"></label>
@@ -350,6 +351,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=60"></script>
+<script type="module" src="./js/app.js?v=61"></script>
 </body>
 </html>

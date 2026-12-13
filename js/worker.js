@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=60';
-import { fetchVT } from './vt.js?v=60';
-import { tileCache } from './data.js?v=60';
-import { makeWeserstadion } from './stadium.js?v=60';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=60';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=60';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=61';
+import { fetchVT } from './vt.js?v=61';
+import { tileCache } from './data.js?v=61';
+import { makeWeserstadion } from './stadium.js?v=61';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=61';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=61';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -114,27 +114,39 @@ self.onmessage = async e => {
       if (placed) for (let v = 1; v < placed.pos.length; v += 3) placed.pos[v] += Hs * pxMM;
       const tiles = [], tr = [];
       let tri = 0;
+      // seams along streets and water instead of straight cuts (several tiles only); each tile is its bounding box with a keep mask
+      const tid = p.seams && nx * ny > 1 ? seamTiles(role, F.bh, W, HT, nx, ny, cx, cy, pxMM) : null;
+      const tbox = tid ? Array.from({ length: nx * ny }, () => [W, HT, -1, -1]) : null;
+      if (tid) for (let r = 0; r < HT; r++) for (let c = 0; c < W; c++) { const b = tbox[tid[r * W + c]]; if (c < b[0]) b[0] = c; if (r < b[1]) b[1] = r; if (c > b[2]) b[2] = c; if (r > b[3]) b[3] = r; }
       for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
         prog(nx * ny > 1 ? `3D-Netz Kachel ${ty * nx + tx + 1}/${nx * ny} …` : '3D-Netz …', 0.55 + 0.4 * (ty * nx + tx) / (nx * ny));
-        const c0 = cx(tx), c1 = cx(tx + 1), r0 = cy(ty), r1 = cy(ty + 1), w = c1 - c0, h = r1 - r0;
+        const T = ty * nx + tx, c0 = tid ? tbox[T][0] : cx(tx), c1 = tid ? tbox[T][2] + 1 : cx(tx + 1), r0 = tid ? tbox[T][1] : cy(ty), r1 = tid ? tbox[T][3] + 1 : cy(ty + 1), w = c1 - c0, h = r1 - r0;
+        // keep mask: own cells, minus a 0.2 mm gap on the side facing a higher-numbered tile
+        let sk = null;
+        if (tid) { sk = new Uint8Array(w * h);
+          for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const gr = r0 + r, gc = c0 + c, g = gr * W + gc; if (tid[g] !== T) continue;
+            if ((gc + 1 < W && tid[g + 1] > T) || (gc > 0 && tid[g - 1] > T) || (gr + 1 < HT && tid[g + W] > T) || (gr > 0 && tid[g - W] > T)) continue;
+            sk[r * w + c] = 1; } }
         const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null, su = new Uint8Array(w * h);
         for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; su[k] = under[g]; if (sp) sp[k] = pin2[g]; }
         const bhG = F.bh, sb = bhG ? new Int32Array(w * h) : null;
         if (sb) for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c; sb[r * w + c] = g < bhG.length ? bhG[g] : 0; }
-        let parts = buildParts(sl, sr, w, h, q, sp, su, sb);
+        let parts = buildParts(sl, sr, w, h, q, sp, su, sb, sk);
         // safety net for free bridge decks: where a deck still produces non-manifold edges, make the bridge solid there and rebuild
         // safety net for the game look: building cells at a remaining non-manifold vertex become plain ground
-        for (let fix = 0; sb && fix < 6; fix++) {
+        for (let fix = 0; (sb || sk) && fix < 6; fix++) {
           let hit = false;
           for (const pt of Object.values(parts)) {
             const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
             for (const v of dbg.debug) {
               const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM);
-              for (let rr = r - 2 - fix; rr <= r + 1 + fix; rr++) for (let cc = c - 2 - fix; cc <= c + 1 + fix; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && (sr[rr * w + cc] === 2 || sr[rr * w + cc] === 1)) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
+              for (let rr = r - 2 - fix; rr <= r + 1 + fix; rr++) for (let cc = c - 2 - fix; cc <= c + 1 + fix; cc++) { if (rr < 0 || rr >= h || cc < 0 || cc >= w) continue; const k = rr * w + cc;
+                if (sb && (sr[k] === 2 || sr[k] === 1)) { sr[k] = 0; sb[k] = 0; hit = true; }
+                else if (sk && fix > 0 && sk[k] && rr >= r - 1 && rr <= r && cc >= c - 1 && cc <= c) { sk[k] = 0; hit = true; } }
             }
           }
           if (!hit) break;
-          parts = buildParts(sl, sr, w, h, q, sp, su, sb);
+          parts = buildParts(sl, sr, w, h, q, sp, su, sb, sk);
         }
         let decks = false; for (let k = 0; k < su.length; k++) if (su[k]) { decks = true; break; }
         for (let fix = 0; decks && fix < 4; fix++) {
@@ -147,12 +159,12 @@ self.onmessage = async e => {
             }
           }
           if (!hit) break;
-          parts = buildParts(sl, sr, w, h, q, sp, su, sb);
+          parts = buildParts(sl, sr, w, h, q, sp, su, sb, sk);
         }
         if (placed) {
           // the model goes to the tile holding the pin centre
           const pcx = placed.cx, pcy = placed.cy;
-          if (pcx >= c0 && pcx < c1 && pcy >= r0 && pcy < r1) {
+          if (pcx >= c0 && pcx < c1 && pcy >= r0 && pcy < r1 && (!tid || tid[Math.min(HT - 1, pcy + Hs) * W + pcx] === T)) {
             let top = -Infinity; for (let k = 0; k < w * h; k++) if (sr[k] === 6) top = Math.max(top, Math.round((q.baseMM + sl[k] * q.stepMM + p.pin.heightMM) * 10));
             if (top > -Infinity) {
               const pos = Float32Array.from(placed.pos), dx = c0 * pxMM, dy = (HT - r0 - h) * pxMM, z0 = top / 10 - 0.2;
@@ -244,6 +256,44 @@ function rasterize(f, frame, W, H, pxMM, p) {
     treeH = treeHeights(f.trees || [], green, water, bldH, frame, W, H, cell, pxMM, p.game);
   }
   return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport, bldH, treeH };
+}
+
+// ---------------------------------------------------------------- tile seams
+// each seam is a cheapest path (dynamic programming, one cell sideways per step) within ±6 mm of the straight cut:
+// cheap on streets and water, expensive through buildings; cells left/above a seam belong to the lower tile index
+function seamTiles(role, bh, W, H, nx, ny, cx, cy, px) {
+  const band = Math.round(6 / px), N = W * H, cost = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const r = role[i]; cost[i] = r === 3 || r === 4 || r === 5 || r === 7 ? 1 : r === 2 ? 40 + (bh ? bh[i] * 0.3 : 0) : r === 1 ? 8 : r === 9 ? 25 : 4; }
+  const seam = (len, across, at, k0) => {   // path over `len` steps, position in [k0-band, k0+band]
+    const lo = Math.max(1, k0 - band), hi = Math.min(across - 2, k0 + band), n = hi - lo + 1;
+    const D = new Float32Array(len * n), P = new Int8Array(len * n);
+    for (let s = 0; s < len; s++) for (let j = 0; j < n; j++) {
+      const own = cost[at(s, lo + j)] + 0.05 * Math.abs(lo + j - k0);
+      if (!s) { D[j] = own; continue; }
+      let best = D[(s - 1) * n + j], d = 0;
+      if (j > 0 && D[(s - 1) * n + j - 1] < best) { best = D[(s - 1) * n + j - 1]; d = -1; }
+      if (j < n - 1 && D[(s - 1) * n + j + 1] < best) { best = D[(s - 1) * n + j + 1]; d = 1; }
+      D[s * n + j] = own + best; P[s * n + j] = d;
+    }
+    let j = 0; for (let t = 1; t < n; t++) if (D[(len - 1) * n + t] < D[(len - 1) * n + j]) j = t;
+    const out = new Int32Array(len); for (let s = len - 1; s >= 0; s--) { out[s] = lo + j; j += P[s * n + j]; }
+    return out;
+  };
+  const vs = [], hs = [];
+  for (let k = 1; k < nx; k++) vs.push(seam(H, W, (s, c) => s * W + c, cx(k)));
+  for (let k = 1; k < ny; k++) hs.push(seam(W, H, (s, r) => r * W + s, cy(k)));
+  const tid = new Uint8Array(N);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { let tx = 0, ty = 0; for (const s of vs) if (c >= s[r]) tx++; for (const s of hs) if (r >= s[c]) ty++; tid[r * W + c] = ty * nx + tx; }
+  // no tile may touch itself only diagonally
+  for (let it = 0; it < 20; it++) {
+    let ch = 0;
+    for (let r = 0; r < H - 1; r++) for (let c = 0; c < W - 1; c++) {
+      const i = r * W + c, A = tid[i], B = tid[i + 1], C = tid[i + W], D = tid[i + W + 1];
+      if (A === D && B !== A && C !== A) { tid[i + 1] = A; ch++; } else if (B === C && A !== B && D !== B) { tid[i] = B; ch++; }
+    }
+    if (!ch) break;
+  }
+  return tid;
 }
 
 // ---------------------------------------------------------------- official LoD2 building model (Landesamt GeoInformation Bremen, CC BY 4.0)
