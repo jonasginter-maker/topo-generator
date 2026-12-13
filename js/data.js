@@ -78,14 +78,14 @@ const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.p
 let epStart = 0;
 const cache = new Map();  // survives retries within the session
 // ---- persistent cache (IndexedDB): every loaded chunk is kept in the browser, so the same area loads instantly next time
-const KEEP = ['bridge', 'highway', 'tunnel', 'waterway', 'name', 'natural', 'water', 'landuse', 'building', 'railway', 'service', 'aeroway', 'area'];
+const KEEP = ['bridge', 'highway', 'tunnel', 'waterway', 'name', 'natural', 'water', 'landuse', 'building', 'railway', 'service', 'aeroway', 'area', 'height', 'building:levels', 'diameter_crown'];
 const slimGeom = g => { const a = new Int32Array(g.length * 2); g.forEach((p, i) => { a[2 * i] = Math.round(p.lat * 1e6); a[2 * i + 1] = Math.round(p.lon * 1e6); }); return a; };
 const fatGeom = a => { const g = new Array(a.length / 2); for (let i = 0; i < g.length; i++) g[i] = { lat: a[2 * i] / 1e6, lon: a[2 * i + 1] / 1e6 }; return g; };
 function slim(els) {
   return els.map(e => {
     const t = {}; if (e.tags) for (const k of KEEP) if (k in e.tags) t[k] = e.tags[k];
     const o = { type: e.type, id: e.id, tags: t };
-    if (e.geometry) o.g = slimGeom(e.geometry);
+    if (e.geometry) o.g = slimGeom(e.geometry); else if (e.lat != null) o.g = slimGeom([e]);
     if (e.members) o.m = e.members.filter(m => m.type === 'way' && m.geometry).map(m => ({ role: m.role, g: slimGeom(m.geometry) }));
     return o;
   });
@@ -158,6 +158,15 @@ async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
 // residential streets on demand (when the box is ticked after loading)
 export async function fetchMinor(frame, progress, sink) {
   await chunked('[out:json][timeout:120];way["highway"~"^(residential|living_street)$"]{bb};out geom;', frame.bbox(), 4, frame, 'Lade Wohnstraßen', progress, sink, new Set());
+}
+// single trees (natural=tree nodes) for the game look: [{x, y, h, d}] in frame metres; height / crown only where tagged
+export async function fetchTrees(frame, progress) {
+  const out = [];
+  await chunked('[out:json][timeout:90];node["natural"="tree"]{bb};out;', frame.bbox(), 2, frame, 'Lade Bäume', progress, els => {
+    for (const e of els) { const g = e.geometry ? e.geometry[0] : e; if (!g || g.lat == null) continue; const [x, y] = frame.toXY(g.lat, g.lon), t = e.tags || {};
+      out.push({ x, y, h: parseFloat(t.height) || 0, d: parseFloat(t.diameter_crown) || 0 }); }
+  }, new Set());
+  return out;
 }
 export async function fetchOSM(frame, opt, progress, sink) {
   const b = frame.bbox();

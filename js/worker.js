@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=56';
-import { fetchVT } from './vt.js?v=56';
-import { tileCache } from './data.js?v=56';
-import { makeWeserstadion } from './stadium.js?v=56';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=56';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=56';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=57';
+import { fetchVT } from './vt.js?v=57';
+import { tileCache } from './data.js?v=57';
+import { makeWeserstadion } from './stadium.js?v=57';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=57';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=57';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -49,12 +49,14 @@ self.onmessage = async e => {
       if (src === 'osm') await fetchOSM(frame, { buildings: m.buildings, minor: m.minor }, msg => prog(msg + ' …', 0.5), part => {
         const c = classify(part, frame); for (const k of Object.keys(feats)) for (const x of c[k] || []) feats[k].push(x);
       });
+      feats.trees = [];
+      if (m.trees) { try { feats.trees = await fetchTrees(frame, msg => prog(msg + ' …', 0.9)); } catch (e) { console.warn('[topo] trees', e.message); prog('Bäume nicht ladbar – nur Zufallsbäume in Grünflächen …', 0.9); } }
       prog('Ordne Kartendaten …', 0.9);
       let zmin = Infinity, zmax = -Infinity;
       const g = sampleDEM(dem, frame, 200, 200); for (const v of g) { if (v < zmin) zmin = v; if (v > zmax) zmax = v; }
       S = { frame, dem, feats, demGrid: null, demN: 0, buildings: m.buildings, relief: zmax - zmin, src };
       const f = S.feats;
-      post('loaded', { relief: S.relief, src, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
+      post('loaded', { relief: S.relief, src, stats: { roads: f.roads.length, water: f.wlines.length + f.wareas.length, forest: f.forest.length, settl: f.settl.length, bld: f.bld.length, trees: (f.trees || []).length, rail: f.rail.length, air: f.apron.length + f.roads.filter(l => l.k === 'runway').length, zoom: dem.z } });
     } else if (m.type === 'build') {
       if (!S.frame) throw new Error('Noch keine Daten geladen');
       const p = m.p, TM = [], t00 = performance.now(); let tl = t00; const lap = n => { const t = performance.now(); TM.push(n + ' ' + Math.round(t - tl)); tl = t; };
@@ -124,11 +126,11 @@ self.onmessage = async e => {
         for (let fix = 0; sb && fix < 6; fix++) {
           let hit = false;
           for (const pt of Object.values(parts)) {
-            if (!pt.roles.includes('settl')) continue;
+            if (!pt.roles.includes('settl') && !pt.roles.includes('forest')) continue;
             const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
             for (const v of dbg.debug) {
               const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM);
-              for (let rr = r - 1; rr <= r; rr++) for (let cc = c - 1; cc <= c; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && sr[rr * w + cc] === 2) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
+              for (let rr = r - 1; rr <= r; rr++) for (let cc = c - 1; cc <= c; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && (sr[rr * w + cc] === 2 || sr[rr * w + cc] === 1)) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
             }
           }
           if (!hit) break;
@@ -227,7 +229,42 @@ function rasterize(f, frame, W, H, pxMM, p) {
     bridgeSupport = read();
   }
   const bldH = p.game && p.useBuildings && f.bld.length ? buildingHeights(f.bld, X, Y, W, H, cell, p.game) : null;
-  return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport, bldH };
+  let treeH = null;
+  if (p.game && p.game.trees) {
+    begin(); polys(f.forest); polys(f.park || []); const green = read();
+    treeH = treeHeights(f.trees || [], green, water, bldH, frame, W, H, cell, pxMM, p.game);
+  }
+  return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport, bldH, treeH };
+}
+
+// ---------------------------------------------------------------- game look: trees (metres per cell)
+// real OSM trees at their position; random trees only in green areas where OSM knows no tree within 25 m
+// crown = dome on a short column, never narrower than minMM (printable), dropped in water and on buildings
+function treeHeights(trees, green, water, bldH, frame, W, H, cell, pxMM, g) {
+  const N = W * H, h = new Float32Array(N), list = [];
+  const col = x => (x + frame.hx) / cell, row = y => (frame.hy - y) / cell;
+  const G = 25, key = (x, y) => Math.floor(x / G) + ',' + Math.floor(y / G), grid = new Set();
+  for (const t of trees) { list.push(t); grid.add(key(t.x, t.y)); }
+  const near = (x, y) => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (grid.has(key(x + dx * G, y + dy * G))) { /* coarse: same or next 25 m cell */ return true; } return false; };
+  let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const S = g.treeSpacingM || 14;
+  for (let y = -frame.hy; y < frame.hy; y += S) for (let x = -frame.hx; x < frame.hx; x += S) {
+    const tx = x + (rnd() - 0.5) * S * 0.8, ty = y + (rnd() - 0.5) * S * 0.8, c = Math.floor(col(tx)), r = Math.floor(row(ty));
+    if (c < 0 || r < 0 || c >= W || r >= H || !green[r * W + c] || near(tx, ty)) continue;
+    list.push({ x: tx, y: ty, h: 0, d: 0, rnd: true });
+  }
+  const minR = (g.treeMinMM || 1.2) / 2 / pxMM;   // cells
+  for (const t of list) {
+    const ht = t.h > 2 ? Math.min(t.h, 35) : (t.rnd ? 10 + rnd() * 6 : 12), cr = Math.max(minR, (t.d > 1 ? t.d : ht * 0.55) / 2 / cell);
+    const cx = col(t.x), cy = row(t.y);
+    const c0 = Math.max(0, Math.floor(cx - cr)), c1 = Math.min(W - 1, Math.ceil(cx + cr)), r0 = Math.max(0, Math.floor(cy - cr)), r1 = Math.min(H - 1, Math.ceil(cy + cr));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const d = Math.hypot(c + 0.5 - cx, r + 0.5 - cy) / cr; if (d > 1) continue;
+      const i = r * W + c; if (water[i] || (bldH && bldH[i] > 0)) continue;
+      const z = ht * (0.45 + 0.55 * Math.sqrt(1 - d * d)); if (z > h[i]) h[i] = z;
+    }
+  }
+  return h;
 }
 
 // ---------------------------------------------------------------- game look: real building heights (metres) per cell, with simple roofs
@@ -235,7 +272,8 @@ function rasterize(f, frame, W, H, pxMM, p) {
 function buildingHeights(list, X, Y, W, H, cell, g) {
   const N = W * H, h = new Float32Array(N), xs = [];
   for (const ps of list) {
-    const hm = ps.h > 0 ? ps.h : g.defaultM;
+    // very tall structures (TV tower 235 m) are compressed above 100 m, so they stay a landmark without towering over the model
+    const hr = ps.h > 0 ? ps.h : g.defaultM, hm = hr > 100 ? 100 + (hr - 100) * 0.3 : hr;
     let y0 = 1e9, y1 = -1e9;
     const R = ps.map(r => { const a = new Float64Array(r.p.length); for (let i = 0; i < a.length; i += 2) { a[i] = X(r.p[i]); a[i + 1] = Y(r.p[i + 1]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); } return a; });
     const r0 = Math.max(0, Math.floor(y0 - 0.5)), r1 = Math.min(H - 1, Math.ceil(y1 - 0.5));

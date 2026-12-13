@@ -331,6 +331,8 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   // role per cell (priority main > road > water > settlement > forest)
   const role = new Uint8Array(N);
   for (let i = 0; i < N; i++) role[i] = main[i] ? 5 : rail[i] ? 7 : minor[i] ? 4 : water[i] ? 3 : settl[i] ? 2 : forest[i] ? 1 : 0;
+  // game look: tree crowns are forest cells (also over minor streets: street trees), never on buildings, water, main roads or rail
+  if (masks.treeH && p.game) for (let i = 0; i < N; i++) if (masks.treeH[i] > 0 && (role[i] === 0 || role[i] === 1 || role[i] === 4)) role[i] = 1;
   // bridges / flyovers: road cells of bridge ways become their own raised role
   if (masks.bridge && p.colors.bridge) for (let i = 0; i < N; i++) if (masks.bridge[i] && (role[i] === 4 || role[i] === 5)) role[i] = role[i] === 4 && p.colors.bridge2 ? 11 : 10;   // 11 = bridge of a non-main road when main roads have their own colour
   if (route) for (let i = 0; i < N; i++) if (route[i]) role[i] = 8;
@@ -366,7 +368,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       const k = GKEYS[g];
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && GI[role[i]] === g) || (under[i] > 1 && GI[under[i] - 1] === g)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
-      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' || (masks.bldH && k === gkey(2)) ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
+      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' || (masks.bldH && k === gkey(2)) || (masks.treeH && k === gkey(1)) ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
       const d = dropDiagonals(m, lev, W, H, md);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && GI[role[i]] !== g) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
       // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
@@ -378,7 +380,11 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
     // checkerboards in the terrain body tops
     const t0 = new Int32Array(N); for (let i = 0; i < N; i++) t0[i] = bodyTop(i);
     const t1 = fixChecker(t0, W, H);
-    for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (under[i]) { under[i] = 0; changed++; } else if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) { lev[i]++; changed++; } }
+    for (let i = 0; i < N; i++) if (t1[i] !== t0[i]) { if (under[i]) { under[i] = 0; changed++; } else if (role[i]) { role[i] = 0; changed++; } else if (bodyTop(i) < t1[i]) {
+      // prefer taking over a neighbouring raised role (e.g. a road edge cell on a bridge) over lifting the cell a whole terrace step
+      const c = i % W, nb = [c > 0 ? i - 1 : -1, c < W - 1 ? i + 1 : -1, i - W, i + W]; let took = 0;
+      for (const j of nb) { if (j < 0 || j >= N || lev[j] !== lev[i]) continue; const rj = role[j]; if (rj && !own[rj] && !under[j] && base + lev[i] * step + dz[rj] === t1[i]) { role[i] = rj; took = 1; break; } }
+      if (!took) lev[i]++; changed++; } }
     if (!changed) break;
   }
   // pin sub-masks (only where the pin survived)
@@ -399,11 +405,17 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
   }
   // game look: per-cell building height above the terrace (0.1 mm units) = real height × map scale × exaggeration
   let bh = null;
-  if (masks.bldH && p.game) {
+  if ((masks.bldH || masks.treeH) && p.game) {
     const k = (p.pxMM / p.cellM) * p.game.exag * 10, capU = u(p.game.maxMM || 40);
-    bh = new Int32Array(N); for (let i = 0; i < N; i++) if (role[i] === 2) bh[i] = Math.min(capU, Math.max(dz[2], 1, Math.round(masks.bldH[i] * k)));
+    bh = new Int32Array(N);
+    for (let i = 0; i < N; i++) {
+      if (role[i] === 2 && masks.bldH) bh[i] = Math.min(capU, Math.max(dz[2], 1, Math.round(masks.bldH[i] * k)));
+      else if (role[i] === 1 && masks.treeH && masks.treeH[i] > 0) bh[i] = Math.min(capU, Math.max(dz[1], 1, Math.round(masks.treeH[i] * k)));
+    }
     // no height checkerboards inside building areas (would give non-manifold edges); compared on absolute tops
-    const zt = i => base + lev[i] * step, T = new Int32Array(N); for (let i = 0; i < N; i++) if (bh[i]) T[i] = zt(i) + bh[i];
+    const zt = i => base + lev[i] * step;
+    for (const rr of [1, 2]) {
+    const T = new Int32Array(N); for (let i = 0; i < N; i++) if (role[i] === rr) T[i] = zt(i) + (bh[i] || dz[rr]);
     for (let it = 0; it < 50; it++) {
       let ch = 0;
       for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
@@ -414,7 +426,8 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       }
       if (!ch) break;
     }
-    for (let i = 0; i < N; i++) if (bh[i]) bh[i] = T[i] - zt(i);
+    for (let i = 0; i < N; i++) if (T[i] && (bh[i] || T[i] - zt(i) !== dz[rr])) bh[i] = T[i] - zt(i);
+    }
   }
   return { lev, role, cls: role, pin2, under, bldStats, bh };
 }
@@ -612,7 +625,7 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = n
       const bn = RN[r], top = zt + dz[r], g = grp(p.colors[bn] + '|' + dz[r], p.colors[bn], bn);
       g.B[i] = Math.max(top - 6, wTop + 2); g.T[i] = top; continue;
     }
-    const dzr = bh && r === 2 && bh[i] ? bh[i] : dz[r];
+    const dzr = bh && (r === 2 || r === 1) && bh[i] ? bh[i] : dz[r];
     if (!own[r]) { T0[i] = zt + dzr; continue; }
     // raised parts (dz > 0) can sit on top of the terrace instead of reaching into it: fewer colour layers
     const lo = dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl, hi = zt + dzr;
