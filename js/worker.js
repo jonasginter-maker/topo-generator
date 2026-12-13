@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=55';
-import { fetchVT } from './vt.js?v=55';
-import { tileCache } from './data.js?v=55';
-import { makeWeserstadion } from './stadium.js?v=55';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=55';
-import { tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=55';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=56';
+import { fetchVT } from './vt.js?v=56';
+import { tileCache } from './data.js?v=56';
+import { makeWeserstadion } from './stadium.js?v=56';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=56';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=56';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -75,7 +75,7 @@ self.onmessage = async e => {
       if (S.levKey !== lk) { S.lev = computeLevels(S.demGrid, W, H, q); S.levKey = lk; }
       const L = S.lev; lap('levels');
       prog('Kartenteile …', 0.35);
-      const mk = JSON.stringify([key, S.feats.roads.length, p.roadClasses, p.roadScale, p.streams, p.useBuildings, p.bridgeMM, p.show]);
+      const mk = JSON.stringify([key, S.feats.roads.length, p.roadClasses, p.roadScale, p.streams, p.useBuildings, p.bridgeMM, p.show, p.game]);
       if (S.maskKey !== mk) {
         const r = rasterize(S.feats, S.frame, W, H, pxMM, p);
         for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) r[k].fill(0);
@@ -116,8 +116,24 @@ self.onmessage = async e => {
         const c0 = cx(tx), c1 = cx(tx + 1), r0 = cy(ty), r1 = cy(ty + 1), w = c1 - c0, h = r1 - r0;
         const sl = new Int32Array(w * h), sr = new Uint8Array(w * h), sp = pin2 ? new Uint8Array(w * h) : null, su = new Uint8Array(w * h);
         for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c, k = r * w + c; sl[k] = lev[g]; sr[k] = role[g]; su[k] = under[g]; if (sp) sp[k] = pin2[g]; }
-        let parts = buildParts(sl, sr, w, h, q, sp, su);
+        const bhG = F.bh, sb = bhG ? new Int32Array(w * h) : null;
+        if (sb) for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = (r0 + r) * W + c0 + c; sb[r * w + c] = g < bhG.length ? bhG[g] : 0; }
+        let parts = buildParts(sl, sr, w, h, q, sp, su, sb);
         // safety net for free bridge decks: where a deck still produces non-manifold edges, make the bridge solid there and rebuild
+        // safety net for the game look: building cells at a remaining non-manifold vertex become plain ground
+        for (let fix = 0; sb && fix < 6; fix++) {
+          let hit = false;
+          for (const pt of Object.values(parts)) {
+            if (!pt.roles.includes('settl')) continue;
+            const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
+            for (const v of dbg.debug) {
+              const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM);
+              for (let rr = r - 1; rr <= r; rr++) for (let cc = c - 1; cc <= c; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && sr[rr * w + cc] === 2) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
+            }
+          }
+          if (!hit) break;
+          parts = buildParts(sl, sr, w, h, q, sp, su, sb);
+        }
         let decks = false; for (let k = 0; k < su.length; k++) if (su[k]) { decks = true; break; }
         for (let fix = 0; decks && fix < 4; fix++) {
           let hit = false;
@@ -129,7 +145,7 @@ self.onmessage = async e => {
             }
           }
           if (!hit) break;
-          parts = buildParts(sl, sr, w, h, q, sp, su);
+          parts = buildParts(sl, sr, w, h, q, sp, su, sb);
         }
         if (placed) {
           // the model goes to the tile holding the pin centre
@@ -149,7 +165,7 @@ self.onmessage = async e => {
           if (info[k].badEdges) { console.warn('[topo] bad edges', k, pt.roles.join('+'), info[k].badEdges);
             const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
             for (const v of dbg.debug.slice(0, 2)) { const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM); let s = '';
-              for (let rr = r - 2; rr < r + 2; rr++) { for (let cc = c - 2; cc < c + 2; cc++) { const g = (r0 + rr) * W + c0 + cc; s += ` [${role[g]}${under[g] ? 'u' : ''} L${lev[g]}]`; } s += ' |'; }
+              for (let rr = r - 2; rr < r + 2; rr++) { for (let cc = c - 2; cc < c + 2; cc++) { const g = (r0 + rr) * W + c0 + cc; s += ` [${role[g]}${under[g] ? 'u' : ''} L${lev[g]}${F.bh ? ' h' + F.bh[g] : ''}]`; } s += ' |'; }
               console.warn('[topo] at', v.map(x => x.toFixed(2)).join(','), 'cells', s); } }
           out[k] = { pos: pt.mesh.pos, idx: pt.mesh.idx, color: pt.color, roles: pt.roles };
           tr.push(pt.mesh.pos.buffer, pt.mesh.idx.buffer);
@@ -160,7 +176,7 @@ self.onmessage = async e => {
       const lev8 = new Uint8Array(lev), cls = role;
       tr.push(lev8.buffer, cls.buffer);
       let nlev = 0; for (const v of F.lev) nlev = Math.max(nlev, v + 1);
-      post('built', { tiles, nx, ny, W, H: HT, mapH: H, pxMM, detail, mapMM, totW, totH, lev: lev8, cls, zmin: L.zmin, zmax: L.zmax, th: L.th, nlev, colors: p.colors, bld: F.bldStats, seq: m.seq }, tr);
+      post('built', { tiles, nx, ny, W, H: HT, mapH: H, pxMM, detail, mapMM, totW, totH, lev: lev8, cls, zmin: L.zmin, zmax: L.zmax, th: L.th, nlev, colors: p.colors, bld: F.bldStats, zTop: (() => { let z = 0; for (const t of tiles) for (const pt of Object.values(t.parts)) for (let v = 2; v < pt.pos.length; v += 3) if (pt.pos[v] > z) z = pt.pos[v]; return z; })(), seq: m.seq }, tr);
     }
   } catch (err) { post('error', { msg: err.message || String(err), seq: m.seq }); }
 };
@@ -210,7 +226,33 @@ function rasterize(f, frame, W, H, pxMM, p) {
     }
     bridgeSupport = read();
   }
-  return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport };
+  const bldH = p.game && p.useBuildings && f.bld.length ? buildingHeights(f.bld, X, Y, W, H, cell, p.game) : null;
+  return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport, bldH };
+}
+
+// ---------------------------------------------------------------- game look: real building heights (metres) per cell, with simple roofs
+// scanline fill (cell centres, even-odd per building), max over overlapping buildings and parts: no coincident walls, no tile seams
+function buildingHeights(list, X, Y, W, H, cell, g) {
+  const N = W * H, h = new Float32Array(N), xs = [];
+  for (const ps of list) {
+    const hm = ps.h > 0 ? ps.h : g.defaultM;
+    let y0 = 1e9, y1 = -1e9;
+    const R = ps.map(r => { const a = new Float64Array(r.p.length); for (let i = 0; i < a.length; i += 2) { a[i] = X(r.p[i]); a[i + 1] = Y(r.p[i + 1]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); } return a; });
+    const r0 = Math.max(0, Math.floor(y0 - 0.5)), r1 = Math.min(H - 1, Math.ceil(y1 - 0.5));
+    for (let r = r0; r <= r1; r++) {
+      const yc = r + 0.5; xs.length = 0;
+      for (const a of R) for (let i = 0, n = a.length; i < n; i += 2) { const j = (i + 2) % n, ya = a[i + 1], yb = a[j + 1]; if ((ya <= yc) !== (yb <= yc)) xs.push(a[i] + (yc - ya) / (yb - ya) * (a[j] - a[i])); }
+      xs.sort((u, v) => u - v);
+      for (let k = 0; k + 1 < xs.length; k += 2) { const c0 = Math.max(0, Math.ceil(xs[k] - 0.5)), c1 = Math.min(W - 1, Math.floor(xs[k + 1] - 0.5)); for (let c = c0; c <= c1; c++) { const i = r * W + c; if (hm > h[i]) h[i] = hm; } }
+    }
+  }
+  if (g.roof) {
+    // hip roofs: eaves at 70 % of the height, rising with the distance to the street/courtyard; tall slim bodies get a steep helm
+    const m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = h[i] > 0 ? 1 : 0;
+    const D = edtSq(m, W, H, 0);
+    for (let i = 0; i < N; i++) { const v = h[i]; if (!v || (v > 30 && v < 45)) continue; const d = Math.sqrt(D[i]) * cell, k = v >= 45 ? 3 : 0.8; h[i] = Math.min(v, 0.7 * v + d * k); }
+  }
+  return h;
 }
 
 // ---------------------------------------------------------------- pin shapes (mm, centred, y down)

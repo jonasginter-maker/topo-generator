@@ -366,7 +366,7 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       const k = GKEYS[g];
       const m = new Uint8Array(N); for (let i = 0; i < N; i++) if ((role[i] && GI[role[i]] === g) || (under[i] > 1 && GI[under[i] - 1] === g)) m[i] = 1;
       // cells on different terraces touch when their intervals [zt+min(0,dz)-inl, zt+dz] overlap
-      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
+      const dzk = k === 'pin' ? 0 : +k.split('|')[1], md = k === 'pin' || (masks.bldH && k === gkey(2)) ? 999 : Math.max(0, Math.ceil((Math.max(0, dzk) + (dzk > 0 && p.onTop ? 0 : inl)) / step) - 1);
       const d = dropDiagonals(m, lev, W, H, md);
       for (let i = 0; i < N; i++) if (m[i] && !d[i]) { if (under[i] && GI[role[i]] !== g) under[i] = 0; else { role[i] = 0; under[i] = 0; } changed++; }
       // bridge decks only cover their deck height: full-height cells of the same group must also be connected without them
@@ -397,7 +397,26 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       }
     } else pin2 = dropDiagonals(pin2, lev, W, H, 999);
   }
-  return { lev, role, cls: role, pin2, under, bldStats };
+  // game look: per-cell building height above the terrace (0.1 mm units) = real height × map scale × exaggeration
+  let bh = null;
+  if (masks.bldH && p.game) {
+    const k = (p.pxMM / p.cellM) * p.game.exag * 10, capU = u(p.game.maxMM || 40);
+    bh = new Int32Array(N); for (let i = 0; i < N; i++) if (role[i] === 2) bh[i] = Math.min(capU, Math.max(dz[2], 1, Math.round(masks.bldH[i] * k)));
+    // no height checkerboards inside building areas (would give non-manifold edges); compared on absolute tops
+    const zt = i => base + lev[i] * step, T = new Int32Array(N); for (let i = 0; i < N; i++) if (bh[i]) T[i] = zt(i) + bh[i];
+    for (let it = 0; it < 50; it++) {
+      let ch = 0;
+      for (let r = 0; r < H - 1; r++) for (let q = 0; q < W - 1; q++) {
+        const i = r * W + q, A = T[i], B = T[i + 1], C = T[i + W], D = T[i + W + 1];
+        // two diagonal cells higher than the other two (an empty cell counts as 0): raise the lower building cells of the other pair
+        if (A && D && (B || C) && Math.min(A, D) > Math.max(B, C)) { const t = Math.min(A, D); if (B) T[i + 1] = t; if (C) T[i + W] = t; ch++; }
+        else if (B && C && (A || D) && Math.min(B, C) > Math.max(A, D)) { const t = Math.min(B, C); if (A) T[i] = t; if (D) T[i + W + 1] = t; ch++; }
+      }
+      if (!ch) break;
+    }
+    for (let i = 0; i < N; i++) if (bh[i]) bh[i] = T[i] - zt(i);
+  }
+  return { lev, role, cls: role, pin2, under, bldStats, bh };
 }
 
 // ---------------------------------------------------------------- mesh
@@ -562,7 +581,7 @@ export function checkMesh(m) {
 
 // ---------------------------------------------------------------- build all parts
 // body (terrain) + one part per (colour, height offset); returns {key: {mesh, color, role}}
-export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
+export function buildParts(lev, role, W, H, p, pin2 = null, under = null, bh = null) {
   const N = W * H, u = mm => Math.round(mm * 10);
   const RN = ['body', 'forest', 'settl', 'water', 'road', 'main', 'pin', 'rail', 'route', 'text', 'bridge', 'bridge2'];
   const inl = u(p.inlayMM), step = u(p.stepMM), base = u(p.baseMM);
@@ -593,9 +612,10 @@ export function buildParts(lev, role, W, H, p, pin2 = null, under = null) {
       const bn = RN[r], top = zt + dz[r], g = grp(p.colors[bn] + '|' + dz[r], p.colors[bn], bn);
       g.B[i] = Math.max(top - 6, wTop + 2); g.T[i] = top; continue;
     }
-    if (!own[r]) { T0[i] = zt + dz[r]; continue; }
+    const dzr = bh && r === 2 && bh[i] ? bh[i] : dz[r];
+    if (!own[r]) { T0[i] = zt + dzr; continue; }
     // raised parts (dz > 0) can sit on top of the terrace instead of reaching into it: fewer colour layers
-    const lo = dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl, hi = zt + dz[r];
+    const lo = dz[r] > 0 && p.onTop ? zt : zt + Math.min(0, dz[r]) - inl, hi = zt + dzr;
     T0[i] = lo;
     const key = p.colors[RN[r]] + '|' + dz[r];
     let g = groups.get(key);

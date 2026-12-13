@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 55</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 56</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -107,7 +107,7 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
   <section id="s1" data-m="both">
     <h2><b>1</b>Ort &amp; Ausschnitt</h2>
-    <div class="btns" style="margin:0 0 8px"><button type="button" id="pre_bremen">Vorlage: Bremen Mitte</button><button type="button" id="pre_werder">Vorlage: Bremen Werder</button><button type="button" id="pre_alina">Vorlage: Wuppertal (Alina, Laser)</button><button type="button" id="pre_ruediger">Vorlage: Berlin (Rüdiger, Laser)</button></div>
+    <div class="btns" style="margin:0 0 8px"><button type="button" id="pre_bremen">Vorlage: Bremen Mitte</button><button type="button" id="pre_werder">Vorlage: Bremen Werder</button><button type="button" id="pre_game">Vorlage: Bremer Altstadt (Spiel-Look, 3D-Druck)</button><button type="button" id="pre_alina">Vorlage: Wuppertal (Alina, Laser)</button><button type="button" id="pre_ruediger">Vorlage: Berlin (Rüdiger, Laser)</button></div>
     <form id="sform"><input id="q" type="search" placeholder="Ort suchen, z. B. Wuppertal Cronenberg" autocomplete="off"></form>
     <ul class="results" id="res"></ul>
     <label class="row">Format <span></span><select id="fmt" style="grid-column:1/-1">
@@ -144,6 +144,12 @@ aside>section.done>h2 b{background:var(--acc)}
     <div class="chk"><input type="checkbox" id="city"><label for="city"><b>Stadt-Modus</b>: Gebäude erhaben, Wasser vertieft</label></div>
     <div class="sub" id="citybox">
       <label class="row">Gebäudehöhe (max. Stufenhöhe − 0,2 bzw. − Einlage) <output id="o_bldh"></output><input id="bldh" type="range" min="0.4" max="2" step="0.2" value="0.8"></label>
+      <div class="chk"><input type="checkbox" id="game"><label for="game"><b>Stadtmodell (Spiel-Look)</b>: echte Gebäudehöhen aus OSM, überhöht, mit Dächern – nur für kleine Ausschnitte (ca. 1–3 km)</label></div>
+      <div class="sub" id="gamebox" style="display:none">
+        <label class="row">Überhöhung <output id="o_gamex"></output><input id="gamex" type="range" min="1" max="3" step="0.25" value="1.5"></label>
+        <div class="chk"><input type="checkbox" id="roof" checked><label for="roof">Dächer (Walmdach, Turmhelme)</label></div>
+        <p class="note" id="gamenote"></p>
+      </div>
       <label class="row">Wassertiefe <output id="o_wdepth"></output><input id="wdepth" type="range" min="0" max="0.8" step="0.2" value="0.6"></label>
     </div>
     <p class="note" id="citynote" hidden></p>
@@ -342,6 +348,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=55"></script>
+<script type="module" src="./js/app.js?v=56"></script>
 </body>
 </html>

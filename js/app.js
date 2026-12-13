@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=55';
-import { geocode } from './data.js?v=55';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=55';
-import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=55';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=56';
+import { geocode } from './data.js?v=56';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=56';
+import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=56';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -47,7 +47,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=55', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=56', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -110,16 +110,19 @@ $('sform').onsubmit = async e => {
 
 // ---------------------------------------------------------------- controls
 const sliders = { side: v => +$('fmt').value === 1 ? fmt(v, 1) + ' km' : `${fmt(v, 1)} × ${fmt(v / +$('fmt').value, 1)} km`, model: v => v + ' mm', levels: v => v, step: v => fmt(v) + ' mm', base: v => fmt(v) + ' mm', smooth: v => v + ' m',
-  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm', bridge: v => +v ? '+' + fmt(v) + ' mm' : 'aus', roadh: v => +v ? '+' + fmt(v) + ' mm' : 'bündig', bmin: v => +v ? fmt(v) + ' mm' : 'aus', bgap: v => +v ? fmt(v) + ' mm' : 'aus', roadw: v => Math.round(v * 100) + ' %' };
+  island: v => v + ' mm²', bldh: v => '+' + fmt(v) + ' mm', wdepth: v => +v ? '−' + fmt(v) + ' mm' : 'bündig', detail: v => fmt(v, 2) + ' mm', sliver: v => +v ? fmt(v) + ' mm' : 'aus', inlay: v => fmt(v) + ' mm', pin_size: v => v + ' mm', pin_h: v => '+' + fmt(v) + ' mm', pin_rot: v => v + '°', title_h: v => v + ' mm', title_dz: v => '+' + fmt(v) + ' mm', route_w: v => fmt(v) + ' mm', bridge: v => +v ? '+' + fmt(v) + ' mm' : 'aus', roadh: v => +v ? '+' + fmt(v) + ' mm' : 'bündig', bmin: v => +v ? fmt(v) + ' mm' : 'aus', bgap: v => +v ? fmt(v) + ' mm' : 'aus', roadw: v => Math.round(v * 100) + ' %', gamex: v => fmt(v, 2) + '×' };
 for (const [id, f] of Object.entries(sliders)) { const el = $(id), o = $('o_' + id); const up = () => { o.textContent = f(el.value); }; el.addEventListener('input', up); up(); }
 const ratio = () => +$('fmt').value, areaKm2 = () => (+$('side').value) ** 2 / ratio();
 const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt' ? 1500 : 600); if ($('bld').disabled) $('bld').checked = false; };
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop', 'bmin', 'bgap', 'blone', 'roadh'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop', 'bmin', 'bgap', 'blone', 'roadh', 'game', 'gamex', 'roof'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
-const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
+const gameNote = () => { const el = $('gamenote'); if (!el) return; const m = (+$('model').value || 220) / ((+$('side').value || 1) * 1000), k = m * +$('gamex').value; el.textContent = `Maßstab ca. 1:${Math.round(1000 / m).toLocaleString('de-DE')} · Wohnhaus 10 m ≈ ${fmt(10 * k)} mm, Bürohaus 20 m ≈ ${fmt(20 * k)} mm, Dom 98 m ≈ ${fmt(98 * k)} mm hoch` + (+$('side').value > 3 ? ' · Ausschnitt groß: Häuser werden sehr flach' : '') + ($('bld').checked ? '' : ' · „Einzelgebäude laden“ muss an sein'); };
+['gamex', 'model', 'side', 'bld'].forEach(id => $(id).addEventListener('input', gameNote));
+$('game').addEventListener('change', () => { $('gamebox').style.display = $('game').checked ? 'block' : 'none'; gameNote(); });
+const cityUI = () => { $('citybox').style.display = $('city').checked ? 'block' : 'none'; $('gamebox').style.display = $('game').checked ? 'block' : 'none'; }; $('city').addEventListener('change', cityUI); cityUI();
 geomIds.forEach(id => $(id).addEventListener('change', rebuild));
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -148,6 +151,7 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
+    game: $('city').checked && $('game').checked ? { exag: +$('gamex').value, roof: $('roof').checked, defaultM: 10, maxMM: 40 } : null,
     bld: { minMM: +$('bmin').value, gapMM: +$('bgap').value, lone: $('blone').checked ? 'dot' : 'drop' },
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
     dz: { ...($('city').checked ? { water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), ...layerDz(), text: +$('title_dz').value, bridge: bridgeDz(), bridge2: bridgeDz() },
@@ -461,7 +465,7 @@ function stats() {
   const scale = (+$('side').value * 1e6) / m.mapMM, exag = p.stepMM / ((m.zmax - m.zmin) / m.nlev * 1000 / scale);
   const bed = +$('printer').value, tw = Math.max(...m.tiles.map(t => t.w)), th = Math.max(...m.tiles.map(t => t.h));
   const fits = Math.min(tw, th) <= bed - 36 + 0.5 && Math.max(tw, th) <= bed - 4;
-  const rows = [['Modell', `${fmt(m.totW, 0)} × ${fmt(m.totH, 0)} × ${fmt(p.baseMM + (m.nlev - 1) * p.stepMM)} mm`],
+  const rows = [['Modell', `${fmt(m.totW, 0)} × ${fmt(m.totH, 0)} × ${fmt(Math.max(p.baseMM + (m.nlev - 1) * p.stepMM, m.zTop || 0))} mm`],
     ['Kacheln', m.tiles.length > 1 ? `${m.nx} × ${m.ny} à ${fmt(tw, 0)} × ${fmt(th, 0)} mm` : '1'],
     ['Druckbett', fits ? `<b class="ok">passt, Platz für Spülturm</b>` : `<b class="bad">zu groß für ${bed} mm</b>`],
     ['Maßstab', '1:' + Math.round(scale).toLocaleString('de-DE')],
@@ -516,13 +520,16 @@ $('xsvg').onclick = () => busyDo('Erzeuge SVG …', async () => {
 // ---------------------------------------------------------------- product presets (sweet spot for a 0.4 mm nozzle, one 220 mm plate, 4 colours)
 const PRESET_BASE = { ontop: true, fmt: '1', side: 8, src: 'vt', bld: true, printer: '256', model: 220, levels: 4, step: 0.8, base: 1.6, smooth: 150, island: 4, detail: 0.2,
   city: true, bldh: 0.6, wdepth: 0.4, inlay: 0.2, sh_forest: true, sh_settl: true, sh_water: true, streams: true, snap: true, sh_road: true, sh_rail: true,
-  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, roadh: 0.2, bridge: 0, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6, bmin: 0.4, bgap: 0.2, blone: false };
+  rc_main: true, rc_mid: true, rc_minor: false, roadw: 0.8, roadh: 0.2, bridge: 0, bspan: true, mainsep: false, title_on: true, title_h: 15, title_dz: 0.6, sliver: 0.6, bmin: 0.4, bgap: 0.2, blone: false, game: false };
 function applyPreset(extra, palette, view, pin) {
   const d = { v: { ...PRESET_BASE, ...extra }, dist: 'equal', pal: { ...pal, ...PALS.find(p => p[0] === palette)[2] }, palName: palette, view, pin };
   applyDefaults(d); palGroup = PALS.find(p => p[0] === palette)[1]; $('q').value = 'Bremen';
   st.loaded = false; pinUI(); tileNote(); drawPals(); drawMap(); setTab('map');
   status('Vorlage gesetzt – Ausschnitt ggf. verschieben, dann „Daten laden“.');
 }
+// game look: Bremen old town as a city model with real (exaggerated) building heights and roofs
+$('pre_game').onclick = () => { applyPreset({ side: 1.5, levels: 3, step: 0.8, detail: 0.15, rc_minor: true, roadw: 0.8, bmin: 0.8, bgap: 0.4, blone: false, game: true, gamex: 1.5, roof: true, title_on: true, title_h: 15 }, 'Stadtplan', { lat: 53.0790, lon: 8.8075, z: 15 }, null);
+  $('title_t').value = 'Bremer Altstadt'; cityUI(); gameNote(); status('Vorlage Spiel-Look gesetzt: Bremer Altstadt 1,5 km, echte Gebäudehöhen × 1,5 mit Dächern – „Daten laden“.'); };
 $('pre_bremen').onclick = () => applyPreset({ pin_on: false }, 'Schwarzplan', { lat: 53.0775, lon: 8.8200, z: 12 }, null);
 $('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 30, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
 // Rüdiger: Skutaristraße 9, Berlin-Mariendorf, 12 km section up to Mitte (Spree, Tempelhofer Feld) so Berlin is recognisable; heart pin at the house
@@ -719,7 +726,7 @@ for (const id of ['lbl_png', 'lbl_png2']) $(id).onclick = async () => save(new B
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00C060', 'Linie ritzen – Wald & Parks (Schraffur)'], ['#606060', 'Gravur Fläche – Start- und Landebahnen'], ['#A05000', 'Gravur Fläche – Vorfeld & Rollwege (leicht)'], ['#C080FF', 'Linie ritzen – Sportplätze & Stadien'], ['#FF60A0', 'Linie ritzen – Ortsumrisse (Clean-Stil)'], ['#806040', 'Gravur Fläche – Siedlungsfläche (leicht)'], ['#FFB000', 'Linie ritzen – Fahrbahnmarkierung & Brückenköpfe (Straßenplatte)'], ['#808000', 'Linie ritzen – Straßen-Randkontur (Straßenplatte)'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 55)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 56)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
     : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${L.breakFrame ? 'Montagerahmen: Karte und Rahmen sind getrennt geschnitten und nur über Haltestege verbunden. Alle Platten über die Pins in den Rahmenecken stapeln und verkleben, danach die Rahmen an den Haltestegen abbrechen – übrig bleibt die rahmenlose Karte.\n' : ''}${L.holes && !L.breakFrame ? 'Passlöcher Ø 3 mm in den Rahmenecken aller Platten außer der obersten: beim Verleimen Holzstifte einstecken (Länge höchstens Gesamthöhe minus oberste Platte), die oberste Platte deckt sie ab.\n' : ''}\n`) +
     `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nQuellenangabe: quellen-label.svg (zusätzlich lasern oder drucken und auf die Rückseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
@@ -776,7 +783,7 @@ function uxRefresh() {
   const v = visSecs(); v.forEach((x, i) => { x.querySelector('h2 b').textContent = i + 1; x.querySelector('.next').style.display = i === v.length - 1 ? 'none' : ''; });
   $('modesw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('tab').querySelectorAll('button').forEach(b => { b.style.display = b.dataset.v === 'laser' && m === 'print' ? 'none' : ''; if (b.dataset.v === 'view') b.textContent = m === 'laser' ? '3D-Stapel' : '3D-Vorschau'; });
-  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 55';
+  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 56';
   uxSums();
 }
 const optText = id => { const el = $(id); return el && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : ''; };

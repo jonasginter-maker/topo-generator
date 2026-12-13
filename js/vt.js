@@ -162,5 +162,5 @@ function addTile(L, tx, ty, frame, opt, feats) {
   for (const f of L.landuse || []) if (f.type === 3 && (f.tags.class === 'pitch' || f.tags.class === 'stadium' || f.tags.class === 'track')) feats.sport.push(polys(f));
   for (const f of L.park || []) if (f.type === 3 && (f.tags.class === 'pitch' || f.tags.class === 'stadium' || f.tags.class === 'track' || f.tags.class === 'sports_centre')) feats.sport.push(polys(f));
   for (const f of L.landuse || []) if (f.type === 3 && SETTL.has(f.tags.class)) feats.settl.push(polys(f));
-  if (opt.buildings) for (const f of L.building || []) if (f.type === 3) feats.bld.push(polys(f));
+  if (opt.buildings) for (const f of L.building || []) if (f.type === 3) { const pp = polys(f), h = +f.tags.render_height; if (h > 0) pp.h = h; feats.bld.push(pp); }
 }
