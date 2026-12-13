@@ -412,6 +412,18 @@ export function arrangeFeatures(lev0, masks, W, H, p) {
       if (role[i] === 2 && masks.bldH) bh[i] = Math.min(capU, Math.max(dz[2], 1, Math.round(masks.bldH[i] * k)));
       else if (role[i] === 1 && masks.treeH && masks.treeH[i] > 0) bh[i] = Math.min(capU, Math.max(dz[1], 1, Math.round(masks.treeH[i] * k)));
     }
+    // printable sweet spot: (1) no roof peaks / spires narrower than the minimum wall (grey-value opening), (2) heights on whole layers
+    const rad = Math.max(1, Math.round((p.game.minMM || 0.8) / 2 / p.pxMM)), lay = Math.max(1, u(p.game.layerMM || 0.2));
+    if (rad > 0) {
+      const V = new Int32Array(N); for (let i = 0; i < N; i++) V[i] = role[i] === 2 ? bh[i] : 0;
+      const filt = (A, mx) => { const t = new Int32Array(N), o = new Int32Array(N);
+        for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { let v = A[r * W + c]; for (let k = -rad; k <= rad; k++) { const cc = c + k; if (cc < 0 || cc >= W) { if (!mx) v = 0; continue; } const w = A[r * W + cc]; v = mx ? Math.max(v, w) : Math.min(v, w); } t[r * W + c] = v; }
+        for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { let v = t[r * W + c]; for (let k = -rad; k <= rad; k++) { const rr = r + k; if (rr < 0 || rr >= H) { if (!mx) v = 0; continue; } const w = t[rr * W + c]; v = mx ? Math.max(v, w) : Math.min(v, w); } o[r * W + c] = v; }
+        return o; };
+      const O = filt(filt(V, false), true);
+      for (let i = 0; i < N; i++) if (role[i] === 2) bh[i] = Math.max(dz[2], 1, Math.min(bh[i], O[i]));
+    }
+    for (let i = 0; i < N; i++) if (bh[i] && bh[i] > lay) bh[i] = Math.round(bh[i] / lay) * lay;
     // no height checkerboards inside building areas (would give non-manifold edges); compared on absolute tops
     const zt = i => base + lev[i] * step;
     for (const rr of [1, 2]) {

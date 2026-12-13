@@ -111,18 +111,18 @@ export async function exportPackage() {
 }
 export async function importPackage(list) { let n = 0; for (const [k, v] of list) { await idbPut(k, v); n++; } return n; }
 export async function clearCache() { cache.clear(); await idb('readwrite', s => s.clear()); }
-async function overpass(q, label, progress) {
+async function overpass(q, label, progress, tries = 12, toMs = 180000) {
   loadedKeys.add(q);
   if (cache.has(q)) return cache.get(q);
   const hit = await idbGet(q);
   if (hit) { const els = fat(hit.v); cache.set(q, els); return els; }
   let last;
-  for (let a = 0; a < 12; a++) {
+  for (let a = 0; a < tries; a++) {
     const ep = OVERPASS[(epStart + a) % OVERPASS.length];
     let wait = Math.min(30000, 1500 * 2 ** a);
     try {
       progress && progress(label + (a ? ` (Versuch ${a + 1})` : ''));
-      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 180000);
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), toMs);
       const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
       const txt = await r.text(); clearTimeout(to);
       if (r.status === 429) { wait = Math.max(wait, 20000); throw new Error('zu viele Anfragen'); }
@@ -138,18 +138,19 @@ async function overpass(q, label, progress) {
     } catch (e) { last = e.name === 'AbortError' ? new Error('Zeitüberschreitung') : e; }
     await new Promise(s => setTimeout(s, wait));
   }
+  if (tries < 12) throw new Error('nicht erreichbar (' + (last && last.message) + ')');
   throw new Error('Kartendaten nicht erreichbar (' + (last && last.message) + '). Der OpenStreetMap-Server ist gerade überlastet – bitte in ein paar Minuten erneut „Daten laden“ drücken. Bereits geladene Abschnitte bleiben gespeichert, solange die Seite offen bleibt – es geht dann dort weiter.');
 }
 
 // chunks on a fixed world grid (not relative to the frame), so neighbouring or repeated areas reuse cached chunks; de-duplicate by id
-async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen) {
+async function chunked(tpl, b, chunkKm, frame, label, progress, sink, seen, tries = 12, toMs = 180000) {
   const dLat = +(chunkKm / 111.32).toFixed(4), dLon = +(chunkKm / (111.32 * Math.cos(Math.round(frame.lat0) * D2R))).toFixed(4);
   const i0 = Math.floor(b.s / dLat), i1 = Math.floor(b.n / dLat), j0 = Math.floor(b.w / dLon), j1 = Math.floor(b.e / dLon);
   const n = (i1 - i0 + 1) * (j1 - j0 + 1); let k = 0;
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
     k++;
     const bb = `(${(i * dLat).toFixed(5)},${(j * dLon).toFixed(5)},${((i + 1) * dLat).toFixed(5)},${((j + 1) * dLon).toFixed(5)})`;
-    const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${k}/${n}` : ''}`, progress);
+    const part = await overpass(tpl.split('{bb}').join(bb), `${label}${n > 1 ? ` ${k}/${n}` : ''}`, progress, tries, toMs);
     const fresh = []; for (const x of part) { const k = x.type[0] + x.id; if (!seen.has(k)) { seen.add(k); fresh.push(x); } }
     sink(fresh);
   }
@@ -162,10 +163,19 @@ export async function fetchMinor(frame, progress, sink) {
 // single trees (natural=tree nodes) for the game look: [{x, y, h, d}] in frame metres; height / crown only where tagged
 export async function fetchTrees(frame, progress) {
   const out = [];
-  await chunked('[out:json][timeout:90];node["natural"="tree"]{bb};out;', frame.bbox(), 2, frame, 'Lade Bäume', progress, els => {
+  // bundled tree set for Bremen Mitte (OSM, 13.12.2026): no waiting for Overpass there
+  const b = frame.bbox(), TB = { s: 53.060, n: 53.095, w: 8.770, e: 8.850 };
+  if (b.s >= TB.s && b.n <= TB.n && b.w >= TB.w && b.e <= TB.e) {
+    const r = await fetch(new URL('../data/trees_bremen_mitte.json.gz?v=1', import.meta.url));
+    if (r.ok) { const a = JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text());
+      for (const [la, lo, h, d] of a) { const lat = la / 1e6, lon = lo / 1e6; if (lat < b.s || lat > b.n || lon < b.w || lon > b.e) continue; const [x, y] = frame.toXY(lat, lon); out.push({ x, y, h: h / 10, d: d / 10 }); }
+      return out; }
+  }
+  // elsewhere one quick Overpass try (25 s); if the servers are busy the model gets random trees in green areas only
+  await chunked('[out:json][timeout:25];node["natural"="tree"]{bb};out;', b, 2, frame, 'Lade Bäume', progress, els => {
     for (const e of els) { const g = e.geometry ? e.geometry[0] : e; if (!g || g.lat == null) continue; const [x, y] = frame.toXY(g.lat, g.lon), t = e.tags || {};
       out.push({ x, y, h: parseFloat(t.height) || 0, d: parseFloat(t.diameter_crown) || 0 }); }
-  }, new Set());
+  }, new Set(), 1, 25000);
   return out;
 }
 export async function fetchOSM(frame, opt, progress, sink) {
