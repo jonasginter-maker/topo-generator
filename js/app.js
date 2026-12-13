@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=57';
-import { geocode } from './data.js?v=57';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=57';
-import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=57';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=58';
+import { geocode } from './data.js?v=58';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=58';
+import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=58';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -47,7 +47,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=57', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=58', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -117,7 +117,7 @@ const bldGate = () => { $('bld').disabled = areaKm2() > ($('src').value === 'vt'
 $('side').addEventListener('input', () => { drawMap(); bldGate(); }); $('fmt').addEventListener('change', () => { $('side').dispatchEvent(new Event('input')); tileNote(); }); bldGate();
 let dist = 'equal';
 $('dist').querySelectorAll('button').forEach(b => b.onclick = () => { dist = b.dataset.v; $('dist').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); rebuild(); });
-const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop', 'bmin', 'bgap', 'blone', 'roadh', 'game', 'gamex', 'roof', 'trees'];
+const geomIds = ['model', 'levels', 'step', 'base', 'smooth', 'island', 'detail', 'sliver', 'inlay', 'sh_forest', 'sh_settl', 'sh_water', 'streams', 'snap', 'sh_road', 'sh_rail', 'rc_main', 'rc_mid', 'rc_minor', 'mainsep', 'city', 'bldh', 'wdepth', 'printer', 'title_on', 'title_h', 'title_dz', 'route_on', 'route_w', 'bridge', 'roadw', 'bspan', 'ontop', 'bmin', 'bgap', 'blone', 'roadh', 'game', 'gamex', 'roof', 'trees', 'lod2'];
 ['title_t', 'title_s'].forEach(id => $(id).addEventListener('change', rebuild));
 const gameNote = () => { const el = $('gamenote'); if (!el) return; const m = (+$('model').value || 220) / ((+$('side').value || 1) * 1000), k = m * +$('gamex').value; el.textContent = `Maßstab ca. 1:${Math.round(1000 / m).toLocaleString('de-DE')} · Wohnhaus 10 m ≈ ${fmt(10 * k)} mm, Bürohaus 20 m ≈ ${fmt(20 * k)} mm, Dom 98 m ≈ ${fmt(98 * k)} mm hoch` + (+$('side').value > 3 ? ' · Ausschnitt groß: Häuser werden sehr flach' : '') + ($('bld').checked ? '' : ' · „Einzelgebäude laden“ muss an sein'); };
 ['gamex', 'model', 'side', 'bld'].forEach(id => $(id).addEventListener('input', gameNote));
@@ -151,7 +151,7 @@ function params() {
     smoothM: +$('smooth').value, minIslandMM2: +$('island').value, sliverMM: +$('sliver').value, cleanAreas: +$('sliver').value > 0, minAreaMM2: 1.5,
     inlayMM: +$('inlay').value, minLineMM: 0.45, snapWater: $('snap').checked, snapMM: 0.8, streams: $('streams').checked,
     useBuildings: st.buildings, colors: colorsParam(),
-    game: $('city').checked && $('game').checked ? { exag: +$('gamex').value, roof: $('roof').checked, trees: $('trees').checked, treeMinMM: 1.2, treeSpacingM: 14, defaultM: 10, maxMM: 40 } : null,
+    game: $('city').checked && $('game').checked ? { exag: +$('gamex').value, roof: $('roof').checked, lod2: $('lod2').checked, trees: $('trees').checked, treeMinMM: 1.2, treeSpacingM: 14, defaultM: 10, maxMM: 40 } : null,
     bld: { minMM: +$('bmin').value, gapMM: +$('bgap').value, lone: $('blone').checked ? 'dot' : 'drop' },
     pin: pinOn() ? { on: true, lat: st.pin.lat, lon: st.pin.lon, shape: $('pin_shape').value, sizeMM: +$('pin_size').value, heightMM: +$('pin_h').value, rotDeg: +$('pin_rot').value, overlayMM: 0.6, kind: { schluessel: 'overlay', flagge: 'side' }[$('pin_shape').value] || 'none' } : null,
     dz: { ...($('city').checked ? { water: -Math.max(0, Math.min(+$('wdepth').value, cityMax())) } : {}), ...layerDz(), text: +$('title_dz').value, bridge: bridgeDz(), bridge2: bridgeDz() },
@@ -528,7 +528,7 @@ function applyPreset(extra, palette, view, pin) {
   status('Vorlage gesetzt – Ausschnitt ggf. verschieben, dann „Daten laden“.');
 }
 // game look: Bremen old town as a city model with real (exaggerated) building heights and roofs
-$('pre_game').onclick = () => { applyPreset({ side: 1.5, levels: 3, step: 0.8, detail: 0.15, rc_minor: true, roadw: 0.8, bmin: 0.8, bgap: 0.4, blone: false, game: true, gamex: 1.5, roof: true, trees: true, title_on: true, title_h: 15 }, 'Stadtplan', { lat: 53.0790, lon: 8.8075, z: 15 }, null);
+$('pre_game').onclick = () => { applyPreset({ side: 1.5, levels: 3, step: 0.8, detail: 0.15, rc_minor: true, roadw: 0.8, bmin: 0.8, bgap: 0.4, blone: false, game: true, gamex: 1.5, roof: true, lod2: true, trees: true, title_on: true, title_h: 15 }, 'Stadtplan', { lat: 53.0790, lon: 8.8075, z: 15 }, null);
   $('title_t').value = 'Bremer Altstadt'; cityUI(); gameNote(); status('Vorlage Spiel-Look gesetzt: Bremer Altstadt 1,5 km, echte Gebäudehöhen × 1,5 mit Dächern – „Daten laden“.'); };
 $('pre_bremen').onclick = () => applyPreset({ pin_on: false }, 'Schwarzplan', { lat: 53.0775, lon: 8.8200, z: 12 }, null);
 $('pre_werder').onclick = () => { applyPreset({ pin_on: true, pin_shape: 'stadion', pin_size: 30, pin_h: 0.8, pin_rot: 0 }, 'Werder', { lat: 53.0745, lon: 8.8250, z: 12 }, { lat: 53.0664, lon: 8.8376 }); pal.pin = 'Mistletoe Green'; pal.pin2 = 'Jade White'; drawPals(); };
@@ -694,6 +694,7 @@ function labelLines() {
     { t: head, b: true },
     { t: 'Kartendaten © OpenStreetMap-Mitwirkende,' }, { t: 'verfügbar unter der Open Database License (ODbL),' }, { t: 'openstreetmap.org/copyright' },
     ...(st.dataSrc === 'osm' ? [] : [{ t: 'Kartenkacheln: OpenFreeMap · © OpenMapTiles (openmaptiles.org)' }]),
+    ...(uMode() === 'print' && $('city').checked && $('game').checked && $('lod2').checked && st.lat > 53.06 && st.lat < 53.10 && st.lon > 8.78 && st.lon < 8.84 ? [{ t: '3D-Gebäudemodell LoD2: © Landesamt GeoInformation Bremen (CC BY 4.0)' }] : []),
     ...(usesDEM ? [{ t: 'Höhendaten: Mapzen Terrain Tiles · enthält Copernicus-Daten' }, { t: '(EU-DEM), finanziert von der Europäischen Union ·' }, { t: 'SRTM/GMTED2010: U.S. Geological Survey' }] : []),
   ];
 }
@@ -726,7 +727,7 @@ for (const id of ['lbl_png', 'lbl_png2']) $(id).onclick = async () => save(new B
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00C060', 'Linie ritzen – Wald & Parks (Schraffur)'], ['#606060', 'Gravur Fläche – Start- und Landebahnen'], ['#A05000', 'Gravur Fläche – Vorfeld & Rollwege (leicht)'], ['#C080FF', 'Linie ritzen – Sportplätze & Stadien'], ['#FF60A0', 'Linie ritzen – Ortsumrisse (Clean-Stil)'], ['#806040', 'Gravur Fläche – Siedlungsfläche (leicht)'], ['#FFB000', 'Linie ritzen – Fahrbahnmarkierung & Brückenköpfe (Straßenplatte)'], ['#808000', 'Linie ritzen – Straßen-Randkontur (Straßenplatte)'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 57)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 58)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
     : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${L.breakFrame ? 'Montagerahmen: Karte und Rahmen sind getrennt geschnitten und nur über Haltestege verbunden. Alle Platten über die Pins in den Rahmenecken stapeln und verkleben, danach die Rahmen an den Haltestegen abbrechen – übrig bleibt die rahmenlose Karte.\n' : ''}${L.holes && !L.breakFrame ? 'Passlöcher Ø 3 mm in den Rahmenecken aller Platten außer der obersten: beim Verleimen Holzstifte einstecken (Länge höchstens Gesamthöhe minus oberste Platte), die oberste Platte deckt sie ab.\n' : ''}\n`) +
     `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nQuellenangabe: quellen-label.svg (zusätzlich lasern oder drucken und auf die Rückseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
@@ -783,7 +784,7 @@ function uxRefresh() {
   const v = visSecs(); v.forEach((x, i) => { x.querySelector('h2 b').textContent = i + 1; x.querySelector('.next').style.display = i === v.length - 1 ? 'none' : ''; });
   $('modesw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('tab').querySelectorAll('button').forEach(b => { b.style.display = b.dataset.v === 'laser' && m === 'print' ? 'none' : ''; if (b.dataset.v === 'view') b.textContent = m === 'laser' ? '3D-Stapel' : '3D-Vorschau'; });
-  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 57';
+  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 58';
   uxSums();
 }
 const optText = id => { const el = $(id); return el && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : ''; };

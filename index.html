@@ -98,7 +98,7 @@ aside>section.done>h2 b{background:var(--acc)}
 </style>
 </head>
 <body>
-<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 57</p></header>
+<header><h1>Stufenkarten-Generator</h1><p>Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca · Version 58</p></header>
 <aside>
   <div id="modesw" role="radiogroup" aria-label="Was möchtest du machen?">
     <p class="note" style="margin:10px 0 6px">Was möchtest du machen?</p>
@@ -148,6 +148,7 @@ aside>section.done>h2 b{background:var(--acc)}
       <div class="sub" id="gamebox" style="display:none">
         <label class="row">Überhöhung <output id="o_gamex"></output><input id="gamex" type="range" min="1" max="3" step="0.25" value="1.5"></label>
         <div class="chk"><input type="checkbox" id="roof" checked><label for="roof">Dächer (Walmdach, Turmhelme)</label></div>
+        <div class="chk"><input type="checkbox" id="lod2" checked><label for="lod2">Amtliches 3D-Modell LoD2 mit echten Dachformen (nur Bremer Altstadt; Landesamt GeoInformation Bremen)</label></div>
         <div class="chk"><input type="checkbox" id="trees" checked><label for="trees">Bäume (OSM-Einzelbäume + Zufallsbäume in Grünflächen, grün) – werden beim „Daten laden“ mitgeladen</label></div>
         <p class="note" id="gamenote"></p>
       </div>
@@ -349,6 +350,6 @@ aside>section.done>h2 b{background:var(--acc)}
   </div>
 </main>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/app.js?v=57"></script>
+<script type="module" src="./js/app.js?v=58"></script>
 </body>
 </html>

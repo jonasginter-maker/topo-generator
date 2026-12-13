@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=57';
-import { fetchVT } from './vt.js?v=57';
-import { tileCache } from './data.js?v=57';
-import { makeWeserstadion } from './stadium.js?v=57';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=57';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=57';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=58';
+import { fetchVT } from './vt.js?v=58';
+import { tileCache } from './data.js?v=58';
+import { makeWeserstadion } from './stadium.js?v=58';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=58';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=58';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -79,6 +79,7 @@ self.onmessage = async e => {
       prog('Kartenteile …', 0.35);
       const mk = JSON.stringify([key, S.feats.roads.length, p.roadClasses, p.roadScale, p.streams, p.useBuildings, p.bridgeMM, p.show, p.game]);
       if (S.maskKey !== mk) {
+        if (p.game && p.game.lod2 && LOD2.covers(S.frame) && !LOD2.data) { prog('Lade amtliches 3D-Modell (LoD2) …', 0.36); await LOD2.load(); }
         const r = rasterize(S.feats, S.frame, W, H, pxMM, p);
         for (const k of ['forest', 'settl', 'water', 'road']) if (!p.show[k]) r[k].fill(0);
         if (!p.show.road) r.main.fill(0);
@@ -228,13 +229,65 @@ function rasterize(f, frame, W, H, pxMM, p) {
     }
     bridgeSupport = read();
   }
-  const bldH = p.game && p.useBuildings && f.bld.length ? buildingHeights(f.bld, X, Y, W, H, cell, p.game) : null;
+  let bldH = p.game && p.useBuildings && f.bld.length ? buildingHeights(f.bld, X, Y, W, H, cell, p.game) : null;
+  // official LoD2 model (Bremer Altstadt): real roofs; inside its coverage it replaces OSM footprints and heights
+  if (p.game && p.game.lod2 && p.useBuildings && LOD2.data && LOD2.covers(frame)) {
+    const [x0, y0] = frame.toXY(LOD2.box.s, LOD2.box.w), [x1, y1] = frame.toXY(LOD2.box.n, LOD2.box.e);
+    const c0 = Math.max(0, Math.ceil(X(x0))), c1 = Math.min(W, Math.floor(X(x1))), r0 = Math.max(0, Math.ceil(Y(y1))), r1 = Math.min(H, Math.floor(Y(y0)));
+    if (!bldH) bldH = new Float32Array(W * H);
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) { const i = r * W + c; bldH[i] = 0; settl[i] = 0; }
+    lod2Heights(LOD2.data, frame, X, Y, W, H, bldH, c0, c1, r0, r1, p.game);
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) { const i = r * W + c; if (bldH[i] > 0.5) settl[i] = 1; }
+  }
   let treeH = null;
   if (p.game && p.game.trees) {
     begin(); polys(f.forest); polys(f.park || []); const green = read();
     treeH = treeHeights(f.trees || [], green, water, bldH, frame, W, H, cell, pxMM, p.game);
   }
   return { forest, settl, water, road, main, rail, bridge, groundRoad, groundMain, bridgeSupport, bldH, treeH };
+}
+
+// ---------------------------------------------------------------- official LoD2 building model (Landesamt GeoInformation Bremen, CC BY 4.0)
+// pre-cut for the Bremer Altstadt: one JSON line per building, roof polygons as [lat·1e6, lon·1e6, height above ground in dm, ...]
+const LOD2 = {
+  box: { s: 53.0701, n: 53.0880, w: 8.7927, e: 8.8224 }, data: null,
+  covers(frame) { const b = frame.bbox(); return b.n > this.box.s && b.s < this.box.n && b.e > this.box.w && b.w < this.box.e; },
+  async load() {
+    const r = await fetch(new URL('../data/lod2_bremen_altstadt.jsonl.gz?v=1', import.meta.url)); if (!r.ok) throw new Error('LoD2-Daten nicht ladbar (' + r.status + ')');
+    const txt = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text();
+    this.data = txt.split('\n').filter(Boolean).map(l => JSON.parse(l));
+  },
+};
+// roof polygons rasterised with their real slope (plane through the polygon), max over all roofs = the top of each building
+function lod2Heights(list, frame, X, Y, W, H, h, c0, c1, r0, r1, g) {
+  const xs = [];
+  for (const b of list) for (const q of b.r) {
+    const n = q.length / 3; if (n < 3) continue;
+    const P = new Float64Array(n * 3);
+    for (let k = 0; k < n; k++) { const [x, y] = frame.toXY(q[3 * k] / 1e6, q[3 * k + 1] / 1e6); P[3 * k] = X(x); P[3 * k + 1] = Y(y); P[3 * k + 2] = q[3 * k + 2] / 10; }
+    // Newell normal of the polygon in (cell, cell, metre) space
+    let nx = 0, ny = 0, nz = 0, mx = 0, my = 0, mz = 0, ya = 1e9, yb = -1e9;
+    for (let k = 0; k < n; k++) { const j = (k + 1) % n, a = 3 * k, bb = 3 * j;
+      nx += (P[a + 1] - P[bb + 1]) * (P[a + 2] + P[bb + 2]); ny += (P[a + 2] - P[bb + 2]) * (P[a] + P[bb]); nz += (P[a] - P[bb]) * (P[a + 1] + P[bb + 1]);
+      mx += P[a]; my += P[a + 1]; mz += P[a + 2]; ya = Math.min(ya, P[a + 1]); yb = Math.max(yb, P[a + 1]); }
+    mx /= n; my /= n; mz /= n;
+    let zmax = 0; for (let k = 0; k < n; k++) zmax = Math.max(zmax, P[3 * k + 2]);
+    const flat = Math.abs(nz) < 1e-9;
+    const rA = Math.max(r0, Math.floor(ya - 0.5)), rB = Math.min(r1 - 1, Math.ceil(yb - 0.5));
+    for (let r = rA; r <= rB; r++) {
+      const yc = r + 0.5; xs.length = 0;
+      for (let k = 0; k < n; k++) { const j = (k + 1) % n, y1 = P[3 * k + 1], y2 = P[3 * j + 1]; if ((y1 <= yc) !== (y2 <= yc)) xs.push(P[3 * k] + (yc - y1) / (y2 - y1) * (P[3 * j] - P[3 * k])); }
+      xs.sort((u, v) => u - v);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const cA = Math.max(c0, Math.ceil(xs[k] - 0.5)), cB = Math.min(c1 - 1, Math.floor(xs[k + 1] - 0.5));
+        for (let c = cA; c <= cB; c++) {
+          let z = flat ? zmax : mz - (nx * (c + 0.5 - mx) + ny * (yc - my)) / nz;
+          z = Math.max(0, Math.min(zmax, z)); if (z > 100) z = 100 + (z - 100) * 0.3;
+          const i = r * W + c; if (z > h[i]) h[i] = z;
+        }
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------- game look: trees (metres per cell)
