@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=59';
-import { fetchVT } from './vt.js?v=59';
-import { tileCache } from './data.js?v=59';
-import { makeWeserstadion } from './stadium.js?v=59';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=59';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=59';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=60';
+import { fetchVT } from './vt.js?v=60';
+import { tileCache } from './data.js?v=60';
+import { makeWeserstadion } from './stadium.js?v=60';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=60';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=60';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -127,11 +127,10 @@ self.onmessage = async e => {
         for (let fix = 0; sb && fix < 6; fix++) {
           let hit = false;
           for (const pt of Object.values(parts)) {
-            if (!pt.roles.includes('settl') && !pt.roles.includes('forest')) continue;
             const dbg = { pos: pt.mesh.pos, idx: pt.mesh.idx, debug: [] }; checkMesh(dbg);
             for (const v of dbg.debug) {
               const c = Math.round(v[0] / pxMM), r = h - Math.round(v[1] / pxMM);
-              for (let rr = r - 1; rr <= r; rr++) for (let cc = c - 1; cc <= c; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && (sr[rr * w + cc] === 2 || sr[rr * w + cc] === 1)) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
+              for (let rr = r - 2 - fix; rr <= r + 1 + fix; rr++) for (let cc = c - 2 - fix; cc <= c + 1 + fix; cc++) if (rr >= 0 && rr < h && cc >= 0 && cc < w && (sr[rr * w + cc] === 2 || sr[rr * w + cc] === 1)) { sr[rr * w + cc] = 0; sb[rr * w + cc] = 0; hit = true; }
             }
           }
           if (!hit) break;
