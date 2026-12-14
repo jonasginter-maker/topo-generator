@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=64';
-import { fetchVT } from './vt.js?v=64';
-import { tileCache } from './data.js?v=64';
-import { makeWeserstadion } from './stadium.js?v=64';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=64';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=64';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=65';
+import { fetchVT } from './vt.js?v=65';
+import { tileCache } from './data.js?v=65';
+import { makeWeserstadion } from './stadium.js?v=65';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=65';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=65';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -863,6 +863,14 @@ async function buildLaser(p) {
     out.push({ name, mat: pl.matName, color: pl.mat, svg, view, stats: st });
   }
   lap('vector');
+  // ---- relief: number every piece and pack all pieces of all levels onto as few sheets as possible
+  let layers = null, assembly = null;
+  if (L.nest && L.mode === 'relief' && plates.length > 1) {
+    prog('Laser: Teile nummerieren und auf Bögen verteilen …', 0.93);
+    const r = nestRelief(plates, L, PW, PH, px);
+    layers = out.map(o => ({ name: o.name, stats: o.stats })); out.length = 0; out.push(...r.sheets); assembly = r.assembly;
+    lap('nest');
+  }
   // ---- grayscale relief image
   let png = null;
   if (L.mode === 'gray') {
@@ -921,7 +929,7 @@ async function buildLaser(p) {
   pv += '</svg>';
   if (png) out[0].view = pv;
   lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
-  return { plates: out, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+  return { plates: out, layers, assembly, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
 }
 function dashLine(a, dash, gap) {
   const out = []; let on = true, left = dash, cur = [a[0], a[1]];
@@ -933,5 +941,104 @@ function dashLine(a, dash, gap) {
   if (on && cur && cur.length >= 4) out.push(cur);
   return out;
 }
+// ---------------------------------------------------------------- relief: piece numbers and nesting
+// every connected piece of every level gets a number "level.piece"; it is engraved where the next level covers it (invisible later)
+// and, as landing mark, on the level below inside the piece's footprint. Then all pieces are packed onto sheets (first fit,
+// 1 mm grid, gap between pieces); small pieces may turn by 90°. Pieces may sit inside cut-outs of bigger ones: those cut-outs
+// then keep holding tabs so the scrap stays in place while the inner piece is cut.
+function nestRelief(plates, L, PW, PH, px) {
+  const and = (x, y) => { const o = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) o[i] = x[i] && y[i] ? 1 : 0; return o; };
+  const PN = PW * PH, SW = L.sheetW || 600, SH = L.sheetH || 300, gap = L.nestGap ?? 2, g = 1, d = Math.max(1, Math.round(gap / g)), edge = 3;
+  const labs = plates.map(pl => { const C = components(pl.m, PW, PH); const area = new Float64Array(C.n), r0 = new Int32Array(C.n).fill(PH), r1 = new Int32Array(C.n).fill(-1), c0 = new Int32Array(C.n).fill(PW), c1 = new Int32Array(C.n).fill(-1);
+    for (let i = 0; i < PN; i++) { const k = C.lab[i]; if (k < 0) continue; area[k]++; const r = (i / PW) | 0, c = i - r * PW; if (r < r0[k]) r0[k] = r; if (r > r1[k]) r1[k] = r; if (c < c0[k]) c0[k] = c; if (c > c1[k]) c1[k] = c; }
+    // numbering by size within the level, tiny crumbs (< 1 mm²) are dropped
+    const order = [...Array(C.n).keys()].filter(k => area[k] * px * px >= 1).sort((a, b) => area[b] - area[a]), num = new Int32Array(C.n).fill(-1); order.forEach((k, j) => num[k] = j + 1);
+    return { lab: C.lab, n: C.n, area, r0, r1, c0, c1, num }; });
+  const id = (i, k) => `${i + 1}.${labs[i].num[k]}`;
+  // ---- labels
+  const textAt = (mask, s, size, D, cells) => {   // best spot (max clearance) among `cells`; D = squared clearance in cells
+    const t = textMask(s, size, px), need = Math.hypot(t.w / 2, t.h / 2) + 2; let best = -1, bd = need * need;
+    for (const i of cells) if (D[i] > bd) { bd = D[i]; best = i; }
+    if (best < 0) return null; const r = (best / PW) | 0, c = best - r * PW; blit(mask, PW, PH, t.m, t.w, t.h, c, r); return { r, c, t };
+  };
+  const cellsOf = (i, k, extra) => { const b = labs[i], o = []; for (let r = b.r0[k]; r <= b.r1[k]; r += 2) for (let c = b.c0[k]; c <= b.c1[k]; c += 2) { const q = r * PW + c; if (b.lab[q] === k && (!extra || extra[q])) o.push(q); } return o; };
+  const text = plates.map(() => new Uint8Array(PN)), hidden = plates.map(() => 0);
+  for (let i = 1; i < plates.length; i++) {             // landing marks of level i on level i-1
+    const D = edtSq(plates[i].m, PW, PH, 0), b = labs[i];
+    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), 2.5, D, cellsOf(i, k)) || textAt(text[i - 1], id(i, k), 1.6, D, cellsOf(i, k));
+  }
+  for (let i = 0; i < plates.length - 1; i++) {         // own number where level i+1 covers the piece
+    const R = Uint8Array.from(plates[i + 1].m), busy = dilateR(text[i], PW, PH, Math.round(1 / px)); for (let q = 0; q < PN; q++) if (busy[q]) R[q] = 0;
+    const D = edtSq(R, PW, PH, 0), b = labs[i];
+    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) { const cs = cellsOf(i, k, R); if (textAt(text[i], id(i, k), 2.5, D, cs) || textAt(text[i], id(i, k), 1.6, D, cs)) hidden[i]++; }
+  }
+  // ---- pieces with their geometry (assigned by the label under the first vertex, labels grown a few cells to catch boundaries)
+  const pieces = [];
+  plates.forEach((pl, i) => {
+    const b = labs[i], lab = Int32Array.from(b.lab);
+    for (let it = 0; it < 4; it++) { const nl = Int32Array.from(lab); for (let q = 0; q < PN; q++) if (lab[q] < 0) { const c = q % PW; const v = c > 0 && lab[q - 1] >= 0 ? lab[q - 1] : c < PW - 1 && lab[q + 1] >= 0 ? lab[q + 1] : q >= PW && lab[q - PW] >= 0 ? lab[q - PW] : q + PW < PN && lab[q + PW] >= 0 ? lab[q + PW] : -1; nl[q] = v; } lab.set(nl); }
+    const at = (x, y) => { const c = Math.min(PW - 1, Math.max(0, Math.floor(x / px))), r = Math.min(PH - 1, Math.max(0, Math.floor(y / px))); return lab[r * PW + c]; };
+    const P = new Map(); for (let k = 0; k < b.n; k++) if (b.num[k] > 0) P.set(k, { plate: i, k, id: id(i, k), num: b.num[k], area: b.area[k] * px * px, outer: [], holes: [], fills: {}, lines: {}, mat: pl.mat, b: [b.c0[k], b.r0[k], b.c1[k], b.r1[k]] });
+    for (const r of pl.cut) { const p = P.get(at(r.p[0], r.p[1])); if (p) (r.area >= 0 ? p.outer : p.holes).push(r); }
+    const fills = { ...pl.fills, text: [...(pl.fills.text || []), ...maskRings(and(text[i], pl.m), PW, PH, px, { minArea: 0.01, tol: 0.02 })] };
+    for (const [key, rs] of Object.entries(fills)) for (const r of rs) { const p = P.get(at(r.p[0], r.p[1])); if (p) (p.fills[key] ||= []).push(r); }
+    for (const [key, ls] of Object.entries(pl.lines)) for (const l of ls) { if (l.length < 4) continue; const p = P.get(at(l[0], l[1])); if (p) (p.lines[key] ||= []).push(l); }
+    // coarse occupancy (1 mm), grown by the gap; cut-outs stay free for smaller pieces
+    for (const p of P.values()) {
+      const [c0, r0, c1, r1] = p.b, ox = Math.floor(c0 * px / g) - d, oy = Math.floor(r0 * px / g) - d, ow = Math.ceil((c1 + 1) * px / g) - ox + d, oh = Math.ceil((r1 + 1) * px / g) - oy + d, occ = new Uint8Array(ow * oh);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (b.lab[r * PW + c] === p.k) { const X = Math.floor(c * px / g) - ox, Y = Math.floor(r * px / g) - oy; for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) { const xx = X + dx, yy = Y + dy; if (xx >= 0 && yy >= 0 && xx < ow && yy < oh) occ[yy * ow + xx] = 1; } }
+      Object.assign(p, { ox, oy, ow, oh, occ }); pieces.push(p);
+    }
+  });
+  // ---- packing
+  const GW = Math.floor(SW / g), GH = Math.floor(SH / g), sheets = [];
+  const rot = (p, k) => { const { ow, oh, occ } = p; if (!k) return { w: ow, h: oh, cells: occ }; const w = k % 2 ? oh : ow, h = k % 2 ? ow : oh, o = new Uint8Array(w * h);
+    for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) if (occ[j * ow + i]) { const [x, y] = k === 1 ? [oh - 1 - j, i] : k === 2 ? [ow - 1 - i, oh - 1 - j] : [j, ow - 1 - i]; o[y * w + x] = 1; } return { w, h, cells: o }; };
+  const newSheet = () => { const o = new Uint8Array(GW * GH); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (x < edge || y < edge || x >= GW - edge || y >= GH - edge) o[y * GW + x] = 1; const s = { occ: o, items: [] }; sheets.push(s); return s; };
+  const fits = (s, R, list, X, Y) => { if (X + R.w > GW || Y + R.h > GH) return false; for (let t = 0; t < list.length; t++) { const q = list[t]; if (s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w]) return false; } return true; };
+  const mapA = (PW * px) * (PH * px);
+  pieces.sort((a, b) => b.area - a.area);
+  for (const p of pieces) {
+    const rots = p.area < 0.3 * mapA ? [0, 1, 2, 3] : [0], Rs = rots.map(k => { const R = rot(p, k), list = []; for (let q = 0; q < R.cells.length; q++) if (R.cells[q]) list.push(q); return { k, R, list }; });
+    let done = false;
+    for (const s of sheets) { for (let Y = 0; Y < GH && !done; Y++) for (let X = 0; X < GW && !done; X++) for (const { k, R, list } of Rs) if (fits(s, R, list, X, Y)) { place(s, p, k, R, list, X, Y); done = true; break; } if (done) break; }
+    if (!done) { const s = newSheet(); for (let Y = 0; Y < GH && !done; Y++) for (let X = 0; X < GW && !done; X++) for (const { k, R, list } of Rs) if (fits(s, R, list, X, Y)) { place(s, p, k, R, list, X, Y); done = true; break; }
+      if (!done) throw new Error(`Teil ${p.id} ist größer als der Bogen (${SW} × ${SH} mm)`); }
+  }
+  function place(s, p, k, R, list, X, Y) { for (const q of list) s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w] = 1; s.items.push({ p, k, X, Y }); p.sheet = sheets.indexOf(s) + 1; }
+  // ---- sheet geometry
+  const res = sheets.map((s, si) => {
+    const T = it => { const { p, k, X, Y } = it, bx = p.ox * g, by = p.oy * g, W0 = p.ow * g, H0 = p.oh * g, tx = X * g, ty = Y * g;
+      return a => { const o = new Array(a.length); for (let i = 0; i < a.length; i += 2) { const u = a[i] - bx, v = a[i + 1] - by; let x, y;
+        if (k === 0) { x = u; y = v; } else if (k === 1) { x = H0 - v; y = u; } else if (k === 2) { x = W0 - u; y = H0 - v; } else { x = v; y = W0 - u; }
+        o[i] = x + tx; o[i + 1] = y + ty; } return o; }; };
+    const cut = [], cutOpen = [], holeOpen = [], fills = {}, lines = {}, view = [];
+    const placed = s.items.map(it => { const f = T(it); return { it, f, outer: it.p.outer.map(r => ({ p: f(r.p), area: r.area })), holes: it.p.holes.map(r => ({ p: f(r.p), area: r.area })) }; });
+    // which cut-outs host another piece
+    const host = new Set();
+    for (const a of placed) for (const o of a.outer) for (const b of placed) if (b !== a) for (const h of b.holes) if (inRing(h.p, o.p[0], o.p[1])) host.add(h);
+    let tabs = 0;
+    for (const a of placed) {
+      for (const o of a.outer) { if (L.tabs && a.it.p.area < 1500) { const P = ringLength(o.p), n = P < 40 ? 2 : 3; cutOpen.push(...tabRing(o.p, n, L.tabMM)); tabs += n; } else cut.push(o); view.push([o, a.it.p.mat]); }
+      for (const h of a.holes) { if (host.has(h)) { holeOpen.push(...tabRing(h.p, 3, L.tabMM)); tabs += 3; } else cut.push(h); }
+      for (const [key, rs] of Object.entries(a.it.p.fills)) for (const r of rs) (fills[key] ||= []).push({ p: a.f(r.p), area: r.area });
+      for (const [key, ls] of Object.entries(a.it.p.lines)) for (const l of ls) (lines[key] ||= []).push(a.f(l));
+    }
+    const name = `Bogen ${String(si + 1).padStart(2, '0')}`;
+    const svg = plateSVG({ name, w: SW, h: SH, cut, cutOpen, holeOpen, fills, lines });
+    const vfill = view.map(([o, c]) => `<path fill="${c}" fill-opacity=".45" d="${ringsToPath([o])}"/>`).join('') + placed.map(a => a.holes.map(h => `<path fill="#fff" d="${ringsToPath([h])}"/>`).join('')).join('');
+    const vsvg = svg.replace('<title>', `<rect x="-5" y="-5" width="${SW + 10}" height="${SH + 10}" fill="#fff"/>${vfill}<title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
+    let eng = 0; for (const rs of Object.values(fills)) for (const r of rs) eng += Math.abs(r.area);
+    let ln = 0; for (const l of Object.values(lines)) ln += linesLength(l);
+    const allCut = [...placed.flatMap(a => [...a.outer, ...a.holes])];
+    const st = { parts: s.items.length, loose: s.items.length, tabs, rings: allCut.length, cutM: allCut.reduce((t, r) => t + ringLength(r.p), 0) / 1000, holes: placed.reduce((t, a) => t + a.holes.length, 0), engCM2: eng / 100, lineM: ln / 1000 };
+    const used = s.items.reduce((t, it) => t + it.p.area, 0);
+    return { name, mat: `Bogen ${SW} × ${SH} mm, ${s.items.length} Teile, ${Math.round(100 * used / (SW * SH))} % belegt`, color: '#c8b48a', svg, view: vsvg, stats: st };
+  });
+  const asm = plates.map((pl, i) => { const ps = pieces.filter(p => p.plate === i).sort((a, b) => a.num - b.num);
+    return `  ${String(i + 1).padStart(2, '0')} ${pl.name}: ${ps.map(p => `${p.id} (Bogen ${p.sheet})`).join(', ')}`; }).join('\n');
+  return { sheets: res, assembly: asm, hidden };
+}
+
 function inRing(a, x, y) { let c = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > y) !== (yj > y) && x < (a[j] - a[i]) * (y - yi) / (yj - yi) + a[i]) c = !c; } return c; }
 function b64png(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
