@@ -150,7 +150,7 @@ function addTile(L, tx, ty, frame, opt, feats) {
     if (f.type === 2 && (c === 'runway' || c === 'taxiway')) lines(f, c, feats.roads);
     else if (f.type === 3 && (c === 'apron' || c === 'runway' || c === 'taxiway')) { const pp = polys(f); pp.k = c; feats.apron.push(pp); }
   }
-  for (const f of L.water || []) if (f.type === 3 && f.tags.class !== 'swimming_pool' && f.tags.brunnel !== 'tunnel') feats.wareas.push(polys(f));
+  for (const f of L.water || []) if (f.type === 3 && f.tags.class !== 'swimming_pool' && f.tags.brunnel !== 'tunnel') { const pp = polys(f); pp.k = f.tags.class; feats.wareas.push(pp); }
   for (const f of L.waterway || []) {
     const t = f.tags; if (f.type !== 2 || t.brunnel === 'tunnel') continue;
     if (t.class === 'river' || ((t.class === 'stream' || t.class === 'canal') && t.name)) lines(f, t.class, feats.wlines);

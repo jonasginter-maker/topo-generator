@@ -217,7 +217,7 @@ export function classify(els, frame) {
     }
     if (!polys || !polys.length) continue;
     if (t.aeroway === 'apron' || t.aeroway === 'runway' || t.aeroway === 'taxiway') out.apron.push(polys);
-    else if (t.natural === 'water' || t.waterway === 'riverbank') { if (!/^(wastewater|basin)$/.test(t.water || '')) out.wareas.push(polys); }
+    else if (t.natural === 'water' || t.waterway === 'riverbank') { if (!/^(wastewater|basin)$/.test(t.water || '')) { if (t.water === 'river' || t.waterway === 'riverbank') polys.k = 'river'; out.wareas.push(polys); } }
     else if (t.landuse === 'forest' || t.natural === 'wood') out.forest.push(polys);
     else if (t.landuse) out.settl.push(polys);
     else if (t.building) { const h = parseFloat(t.height) || (parseFloat(t['building:levels']) ? parseFloat(t['building:levels']) * 3 + 2 : 0); if (h) polys.h = h; out.bld.push(polys); }
