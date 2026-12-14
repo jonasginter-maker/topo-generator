@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=66';
-import { fetchVT } from './vt.js?v=66';
-import { tileCache } from './data.js?v=66';
-import { makeWeserstadion } from './stadium.js?v=66';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=66';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=66';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=67';
+import { fetchVT } from './vt.js?v=67';
+import { tileCache } from './data.js?v=67';
+import { makeWeserstadion } from './stadium.js?v=67';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=67';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=67';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -995,18 +995,25 @@ function nestRelief(plates, L, PW, PH, px) {
   const GW = Math.floor(SW / g), GH = Math.floor(SH / g), sheets = [];
   const rot = (p, k) => { const { ow, oh, occ } = p; if (!k) return { w: ow, h: oh, cells: occ }; const w = k % 2 ? oh : ow, h = k % 2 ? ow : oh, o = new Uint8Array(w * h);
     for (let j = 0; j < oh; j++) for (let i = 0; i < ow; i++) if (occ[j * ow + i]) { const [x, y] = k === 1 ? [oh - 1 - j, i] : k === 2 ? [ow - 1 - i, oh - 1 - j] : [j, ow - 1 - i]; o[y * w + x] = 1; } return { w, h, cells: o }; };
-  const newSheet = () => { const o = new Uint8Array(GW * GH); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (x < edge || y < edge || x >= GW - edge || y >= GH - edge) o[y * GW + x] = 1; const s = { occ: o, items: [] }; sheets.push(s); return s; };
-  const fits = (s, R, list, X, Y) => { if (X + R.w > GW || Y + R.h > GH) return false; for (let t = 0; t < list.length; t++) { const q = list[t]; if (s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w]) return false; } return true; };
+  // nf = next free column in the row (run skipping): a collision at piece cell q lets the scan jump past the whole occupied run
+  const rowNF = (s, y) => { let n = GW; for (let x = GW - 1; x >= 0; x--) { if (!s.occ[y * GW + x]) n = x; s.nf[y * GW + x] = n; } };
+  const newSheet = () => { const o = new Uint8Array(GW * GH); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (x < edge || y < edge || x >= GW - edge || y >= GH - edge) o[y * GW + x] = 1;
+    const s = { occ: o, nf: new Int32Array(GW * GH), items: [], free: GW * GH }; for (let y = 0; y < GH; y++) rowNF(s, y); sheets.push(s); return s; };
+  // returns 0 if the piece fits at X,Y, else the next X worth trying
+  const fits = (s, R, list, X, Y) => { if (Y + R.h > GH) return GW; if (X + R.w > GW) return GW;
+    for (let t = 0; t < list.length; t++) { const q = list[t], qx = q % R.w, qy = (q / R.w) | 0, j = (Y + qy) * GW + X + qx; if (s.occ[j]) return Math.max(X + 1, s.nf[j] - qx); }
+    return 0; };
+  const tryPlace = (s, Rs) => { for (let Y = 0; Y < GH; Y++) for (const { k, R, list } of Rs) { let X = 0; while (X + R.w <= GW) { const n = fits(s, R, list, X, Y); if (!n) { place(s, it0, k, R, list, X, Y); return true; } X = n; } } return false; };
+  let it0 = null;
   const mapA = (PW * px) * (PH * px);
   pieces.sort((a, b) => b.area - a.area);
   for (const p of pieces) {
     const rots = p.area < 0.3 * mapA ? [0, 1, 2, 3] : [0], Rs = rots.map(k => { const R = rot(p, k), list = []; for (let q = 0; q < R.cells.length; q++) if (R.cells[q]) list.push(q); return { k, R, list }; });
-    let done = false;
-    for (const s of sheets) { for (let Y = 0; Y < GH && !done; Y++) for (let X = 0; X < GW && !done; X++) for (const { k, R, list } of Rs) if (fits(s, R, list, X, Y)) { place(s, p, k, R, list, X, Y); done = true; break; } if (done) break; }
-    if (!done) { const s = newSheet(); for (let Y = 0; Y < GH && !done; Y++) for (let X = 0; X < GW && !done; X++) for (const { k, R, list } of Rs) if (fits(s, R, list, X, Y)) { place(s, p, k, R, list, X, Y); done = true; break; }
-      if (!done) throw new Error(`Teil ${p.id} ist größer als der Bogen (${SW} × ${SH} mm)`); }
+    it0 = p; let done = false; const need = Rs[0].list.length;
+    for (const s of sheets) { if (s.free < need) continue; if (tryPlace(s, Rs)) { done = true; break; } }
+    if (!done && !tryPlace(newSheet(), Rs)) throw new Error(`Teil ${p.id} ist größer als der Bogen (${SW} × ${SH} mm)`);
   }
-  function place(s, p, k, R, list, X, Y) { for (const q of list) s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w] = 1; s.items.push({ p, k, X, Y }); p.sheet = sheets.indexOf(s) + 1; }
+  function place(s, p, k, R, list, X, Y) { for (const q of list) s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w] = 1; s.free -= list.length; for (let y = Y; y < Y + R.h; y++) rowNF(s, y); s.items.push({ p, k, X, Y }); p.sheet = sheets.indexOf(s) + 1; }
   // ---- sheet geometry
   const res = sheets.map((s, si) => {
     const T = it => { const { p, k, X, Y } = it, bx = p.ox * g, by = p.oy * g, W0 = p.ow * g, H0 = p.oh * g, tx = X * g, ty = Y * g;
