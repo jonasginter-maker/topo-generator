@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=68';
-import { fetchVT } from './vt.js?v=68';
-import { tileCache } from './data.js?v=68';
-import { makeWeserstadion } from './stadium.js?v=68';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=68';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=68';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=69';
+import { fetchVT } from './vt.js?v=69';
+import { tileCache } from './data.js?v=69';
+import { makeWeserstadion } from './stadium.js?v=69';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=69';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=69';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -717,7 +717,8 @@ async function buildLaser(p) {
     // 'through' cuts it down to the water base. A water base is only needed where water reaches the lowest level.
     const stepWater = L.mode !== 'city' && L.waterDepth !== 'through';
     // 'river': rivers (Wupper) are cut down to the blue base along their whole course; brooks, ponds and lakes step with the terrain
-    const riverM = stepWater && L.waterDepth === 'river' && water2 ? and(water2, dilateR(canvasMask(W, H, g => { polys(g, (f.wareas || []).filter(a => a.k === 'river')); lines(g, f.wlines || [], l => l.k === 'river' ? 1.2 : 0); }), W, H, mm(0.5))) : null;
+    // drawn at least 1.5 mm wide: a narrower slot through 14 plates is a dark crack, the blue base would not show
+    const riverM = stepWater && L.waterDepth === 'river' && water2 ? closeR(canvasMask(W, H, g => { polys(g, (f.wareas || []).filter(a => a.k === 'river')); lines(g, f.wlines || [], l => l.k === 'river' ? Math.max(1.5, L.waterMinMM || 0) : 0); }), W, H, mm(0.3)) : null;
     // river bed level: lowest level among the water cells within ~2.5 mm, so a river spanning two levels across its width
     // gets one continuous bed that only steps down along its course (instead of fragments at different heights)
     const wlev = stepWater && water2 ? (() => { const r = Math.max(1, Math.round(2.5 / px)), BIG = 1 << 20, a = new Int32Array(N), b = new Int32Array(N);

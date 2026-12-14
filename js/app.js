@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from '../vendor/OrbitControls.js?v=68';
-import { geocode } from './data.js?v=68';
-import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=68';
-import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=68';
+import { OrbitControls } from '../vendor/OrbitControls.js?v=69';
+import { geocode } from './data.js?v=69';
+import { stl, mergeMeshes, threeMF, traceMask, zip } from './export.js?v=69';
+import { maskRings, plateSVG, pngWithDPI } from './laser.js?v=69';
 
 const $ = id => document.getElementById(id);
 const fmt = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
@@ -47,7 +47,7 @@ let pal = { ...PALS[2][2], pin: 'Scarlet Red', pin2: 'Ivory White' }, palName = 
 
 // ---------------------------------------------------------------- state
 const st = { lat: 51.2064, lon: 7.1420, z: 11, loaded: false, built: null, seq: 0, busy: false };
-const worker = new Worker(new URL('./worker.js?v=68', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=69', import.meta.url), { type: 'module' });
 const status = t => { $('status').textContent = t; };
 const showProg = (t, f) => { $('prog').style.display = 'block'; $('ptxt').textContent = t; if (f != null) $('pbar').style.width = Math.round(f * 100) + '%'; };
 const hideProg = () => { $('prog').style.display = 'none'; };
@@ -562,7 +562,7 @@ $('pre_alina').onclick = () => {
 const DEF_KEY = 'topo-defaults-v1';
 function collect() {
   const v = {}; document.querySelectorAll('aside input, aside select').forEach(el => { if (!el.id || el.type === 'file' || el.type === 'search' || el.id === 'q' || el.id === 'pq') return; v[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
-  return { ver: 25, v, dist, pal, palName, view: { lat: st.lat, lon: st.lon, z: st.z }, pin: st.pin };
+  return { ver: 68, v, dist, pal, palName, view: { lat: st.lat, lon: st.lon, z: st.z }, pin: st.pin };
 }
 function applyDefaults(d) {
   for (const [id, val] of Object.entries(d.v || {})) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = val; else el.value = val; }
@@ -584,7 +584,7 @@ try {
   // last session wins (everything exactly as you left it); otherwise your saved standard
   // settings saved before v24: roads become one layer (no separate bridge parts, slightly raised)
   // before v25: rail tracks move from the buildings colour to the roads colour (roads, rail and airport are one traffic layer)
-  const mig = x => { if (x && x.v && !('roadh' in x.v)) { x.v.bridge = 0; x.v.roadh = 0.2; } if (x && !(x.ver >= 25) && x.pal) x.pal.rail = x.pal.road; return x; };
+  const mig = x => { if (x && x.v && !('roadh' in x.v)) { x.v.bridge = 0; x.v.roadh = 0.2; } if (x && x.v && !(x.ver >= 68) && x.v.l_wdepth === 'step') x.v.l_wdepth = 'river'; if (x && !(x.ver >= 25) && x.pal) x.pal.rail = x.pal.road; return x; };
   const last = mig(JSON.parse(localStorage.getItem(LAST_KEY) || 'null')), d = mig(JSON.parse(localStorage.getItem(DEF_KEY) || 'null'));
   if (last) { applyDefaults(last); if (last.q) $('q').value = last.q; $('defnote').textContent = 'Letzte Sitzung wiederhergestellt.' + (last.loaded ? ' Kartendaten werden aus dem Speicher geladen …' : ''); if (last.loaded) setTimeout(() => $('load').click(), 300); }
   else if (d) { applyDefaults(d); $('defnote').textContent = 'Eigene Standard-Einstellungen geladen.'; }
@@ -732,7 +732,7 @@ for (const id of ['lbl_png', 'lbl_png2']) $(id).onclick = async () => save(new B
 function laserReadme(m) {
   const L = m.p.laser, col = [['#FF0000', 'Schnitt außen – Teil ausschneiden (zuletzt)'], ['#8000FF', 'Schnitt innen – Löcher, Wasser (vor dem Außenschnitt)'], ['#FF00FF', 'Linie ritzen – Passlinien, Bahn, Route, Plattennummer-Hilfen'], ['#0080FF', 'Linie ritzen – Straßen-Mittellinie'],
     ['#000000', 'Gravur Fläche – Gebäude'], ['#0000FF', 'Gravur Fläche – Straßen'], ['#00A000', 'Gravur Fläche – Wald & Parks'], ['#00C060', 'Linie ritzen – Wald & Parks (Schraffur)'], ['#606060', 'Gravur Fläche – Start- und Landebahnen'], ['#A05000', 'Gravur Fläche – Vorfeld & Rollwege (leicht)'], ['#C080FF', 'Linie ritzen – Sportplätze & Stadien'], ['#FF60A0', 'Linie ritzen – Ortsumrisse (Clean-Stil)'], ['#806040', 'Gravur Fläche – Siedlungsfläche (leicht)'], ['#FFB000', 'Linie ritzen – Fahrbahnmarkierung & Brückenköpfe (Straßenplatte)'], ['#808000', 'Linie ritzen – Straßen-Randkontur (Straßenplatte)'], ['#00B0F0', 'Gravur Fläche – Wasser'], ['#FF8000', 'Gravur Fläche – Schrift & Plattennummern'], ['#C00060', 'Gravur Fläche – Pin']];
-  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 68)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
+  return `Laser-Platten – erzeugt mit dem Stufenkarten-Generator (Version 69)\n\nMittelpunkt: ${st.lat.toFixed(5)}, ${st.lon.toFixed(5)} · Ausschnitt ${$('side').value} km · Maßstab 1:${Math.round(m.scale).toLocaleString('de-DE')}\nBauart: ${$('l_mode').selectedOptions[0].textContent}\nPlattengröße: ${fmt(m.plateW, 1)} × ${fmt(m.plateH, 1)} mm · Materialstärke ${fmt(L.thickMM)} mm · Kerf-Ausgleich ${fmt(L.kerfMM, 2)} mm (Außenkonturen um die halbe Schnittbreite vergrößert)\n\n` +
     (L.mode === 'gray' ? `Graustufen-Relief:\n  relief_graustufen.png – Weiß = keine Gravur, Schwarz = tiefste Stelle. Auflösung ${fmt(m.px, 3)} mm/Pixel ist in der Datei hinterlegt (Import in Originalgröße).\n  01 ….svg – Außenkontur zum Ausschneiden, gleiche Größe und Lage wie das PNG.\n  Tiefengravur-Parameter vorher mit einer Graustufen-Testkarte auf dem Material ermitteln.\n\n`
     : `Aufbau von unten nach oben (Dateinummer = Reihenfolge, die Nummer ist im Rahmen eingraviert und wird von der nächsten Platte verdeckt):\n${m.plates.map(pl => `  ${pl.name}  –  ${pl.mat}  –  Schnitt ${fmt(pl.stats.cutM)} m, ${pl.stats.parts} Teil(e)`).join('\n')}\n\nLose Teile (Inseln, abgetrennte Straßenstücke) werden an ihrer Stelle aufgeklebt – die Lage zeigt die gestapelte Vorschau${L.guides && L.mode === 'relief' ? ' und die geritzte Passlinie auf der Platte darunter' : ''}.\n${L.tabs ? `Haltestege: lose Teile sind an ${fmt(L.tabMM, 2)} mm breiten Stellen nicht durchgeschnitten und bleiben so im Bogen (kein Wegpusten durch Air Assist). Nach dem Schnitt vorsichtig herausbrechen, Grat mit Schleifpapier glätten.\n` : ''}${L.islandGuide && m.islands ? 'Inseln: ihr Umriss ist auf der Wasser-Basis geritzt – genau darauf kleben.\n' : ''}\n${m.assembly ? `Teile auf Bögen verteilt (${m.plates.length} Bögen à ${L.sheetW} × ${L.sheetH} mm statt ${m.layers.length} Platten). Jedes Teil trägt seine Nummer „Ebene.Teil“ an einer Stelle, die die nächste Ebene verdeckt; auf der Ebene darunter ist dieselbe Nummer als Landeplatz in der geritzten Kontur graviert. Gipfelteile ohne Abdeckung tragen keine Nummer auf sich – ihre Nummer steht direkt daneben auf dem Restmaterial des Bogens (beim Herauslösen ablesen) und als Landeplatz auf der Ebene darunter. Schrift lesbar = Teil richtig gedreht (Norden oben).\nGestapelt von unten nach oben:\n${m.assembly}\nAusschnitte, in denen kleinere Teile liegen, haben Haltestege – erst nach dem Herauslösen der inneren Teile ausbrechen.\n\n` : ''}${L.breakFrame ? 'Montagerahmen: Karte und Rahmen sind getrennt geschnitten und nur über Haltestege verbunden. Alle Platten über die Pins in den Rahmenecken stapeln und verkleben, danach die Rahmen an den Haltestegen abbrechen – übrig bleibt die rahmenlose Karte.\n' : ''}${L.holes && !L.breakFrame ? 'Passlöcher Ø 3 mm in den Rahmenecken aller Platten außer der obersten: beim Verleimen Holzstifte einstecken (Länge höchstens Gesamthöhe minus oberste Platte), die oberste Platte deckt sie ab.\n' : ''}\n`) +
     `Farben = Bearbeitungsarten (in Bambu Suite bzw. LightBurn je Farbe die Bearbeitung und Parameter zuweisen):\n${col.map(([c, t]) => '  ' + c + '  ' + t).join('\n')}\n\nReihenfolge: gravieren → ritzen → innen schneiden → außen schneiden. Erst eine Platte als Test schneiden und den Kerf prüfen (Teil in eine ausgeschnittene Öffnung stecken).\nAlle Maße in mm, SVG-Einheit mm.\n\nQuellenangabe: quellen-label.svg (zusätzlich lasern oder drucken und auf die Rückseite kleben; Pflicht beim Verkauf, auch auf Verpackung und im Shop).\nDaten: © OpenStreetMap-Mitwirkende (ODbL) · Kartenkacheln: OpenFreeMap © OpenMapTiles · Höhen: Mapzen Terrain Tiles, Copernicus EU-DEM, USGS\n`;
@@ -789,7 +789,7 @@ function uxRefresh() {
   const v = visSecs(); v.forEach((x, i) => { x.querySelector('h2 b').textContent = i + 1; x.querySelector('.next').style.display = i === v.length - 1 ? 'none' : ''; });
   $('modesw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('tab').querySelectorAll('button').forEach(b => { b.style.display = b.dataset.v === 'laser' && m === 'print' ? 'none' : ''; if (b.dataset.v === 'view') b.textContent = m === 'laser' ? '3D-Stapel' : '3D-Vorschau'; });
-  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 68';
+  document.querySelector('header p').textContent = (m === 'laser' ? 'Ort wählen → Platten einstellen → SVG-Paket für Bambu R1 / LightBurn' : 'Ort wählen → Gestaltung → druckfertige Datei für Bambu / Orca') + ' · Version 69';
   uxSums();
 }
 const optText = id => { const el = $(id); return el && el.selectedOptions && el.selectedOptions[0] ? el.selectedOptions[0].textContent : ''; };
