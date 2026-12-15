@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=70';
-import { fetchVT } from './vt.js?v=70';
-import { tileCache } from './data.js?v=70';
-import { makeWeserstadion } from './stadium.js?v=70';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=70';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=70';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=71';
+import { fetchVT } from './vt.js?v=71';
+import { tileCache } from './data.js?v=71';
+import { makeWeserstadion } from './stadium.js?v=71';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=71';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=71';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -960,13 +960,17 @@ function nestRelief(plates, L, PW, PH, px) {
   const id = (i, k) => `${i + 1}.${labs[i].num[k]}`;
   // ---- labels
   // best spot for a number: candidates by clearance, text horizontal or turned 90°, every text pixel must lie inside `ok`
-  // (and on the same piece), with ~0.3 mm margin; 2.5 mm first, then 1.6 mm
+  // (and on the same piece), 0.2 mm margin; 2.5 / 1.6 / 1.2 / 0.9 mm, one line or level over piece number
   const rot90 = t => { const m = new Uint8Array(t.w * t.h); for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (t.m[y * t.w + x]) m[x * t.h + (t.h - 1 - y)] = 1; return { m, w: t.h, h: t.w }; };
   const textAt = (mask, s, D, cells, ok, labA, k) => {
-    const marg = Math.round(0.3 / px);
-    for (const size of [2.5, 1.6]) {
-      const t0 = textMask(s, size, px), opts = [t0, rot90(t0)];
-      const minD = (Math.min(t0.w, t0.h) / 2 + marg) ** 2, cand = cells.filter(q => D[q] >= minD).sort((a, b) => D[b] - D[a]).slice(0, 600);
+    const marg = Math.max(1, Math.round(0.2 / px)), [lv, pc] = s.split('.');
+    // stacked variant: level above piece number (narrow pieces)
+    const two = size => { const a = textMask(lv, size, px), c = textMask(pc, size, px), w = Math.max(a.w, c.w), gp = Math.round(size * 0.15 / px), h = a.h + gp + c.h, m = new Uint8Array(w * h);
+      for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if (a.m[y * a.w + x]) m[y * w + x + ((w - a.w) >> 1)] = 1;
+      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) m[(y + a.h + gp) * w + x + ((w - c.w) >> 1)] = 1; return { m, w, h }; };
+    for (const size of [2.5, 1.6, 1.2, 0.9]) {
+      const t0 = textMask(s, size, px), t2 = two(size), opts = [t0, rot90(t0), t2, rot90(t2)];
+      const minD = (Math.min(t0.h, t2.w) / 2 + marg) ** 2, cand = cells.filter(q => D[q] >= minD).sort((a, b) => D[b] - D[a]).slice(0, 600);
       for (const q of cand) for (const t of opts) {
         const r = (q / PW) | 0, c = q - r * PW, x0 = c - (t.w >> 1), y0 = r - (t.h >> 1); let good = true;
         for (let y = 0; y < t.h && good; y += 2) for (let x = 0; x < t.w; x += 2) { if (!t.m[y * t.w + x]) continue; const yy = y0 + y, xx = x0 + x; if (yy < 0 || xx < 0 || yy >= PH || xx >= PW) { good = false; break; } const g = yy * PW + xx; if (!ok[g] || labA[g] !== k || D[g] < marg * marg) { good = false; break; } }
@@ -982,7 +986,7 @@ function nestRelief(plates, L, PW, PH, px) {
     for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), D, cellsOf(i, k), plates[i].m, b.lab, k);
   }
   for (let i = 0; i < plates.length - 1; i++) {         // own number where level i+1 covers the piece
-    const R = Uint8Array.from(plates[i + 1].m), busy = dilateR(text[i], PW, PH, Math.round(1 / px)); for (let q = 0; q < PN; q++) if (busy[q]) R[q] = 0;
+    const R = Uint8Array.from(plates[i + 1].m), busy = dilateR(text[i], PW, PH, Math.round(0.5 / px)); for (let q = 0; q < PN; q++) if (busy[q]) R[q] = 0;
     const D = edtSq(R, PW, PH, 0), b = labs[i];
     b.lbl = new Uint8Array(b.n);
     for (let k = 0; k < b.n; k++) if (b.num[k] > 0) { const cs = cellsOf(i, k, R); if (cs.length && textAt(text[i], id(i, k), D, cs, R, b.lab, k)) { hidden[i]++; b.lbl[k] = 1; } else if (cs.length) narrow.push(id(i, k)); else summit.push(id(i, k)); }
