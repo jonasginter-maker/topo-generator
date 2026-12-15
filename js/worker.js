@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=71';
-import { fetchVT } from './vt.js?v=71';
-import { tileCache } from './data.js?v=71';
-import { makeWeserstadion } from './stadium.js?v=71';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=71';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=71';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=72';
+import { fetchVT } from './vt.js?v=72';
+import { tileCache } from './data.js?v=72';
+import { makeWeserstadion } from './stadium.js?v=72';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=72';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=72';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -962,14 +962,18 @@ function nestRelief(plates, L, PW, PH, px) {
   // best spot for a number: candidates by clearance, text horizontal or turned 90°, every text pixel must lie inside `ok`
   // (and on the same piece), 0.2 mm margin; 2.5 / 1.6 / 1.2 / 0.9 mm, one line or level over piece number
   const rot90 = t => { const m = new Uint8Array(t.w * t.h); for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (t.m[y * t.w + x]) m[x * t.h + (t.h - 1 - y)] = 1; return { m, w: t.h, h: t.w }; };
-  const textAt = (mask, s, D, cells, ok, labA, k) => {
+  // landing marks get a frame: framed number = the piece that goes on top here, plain number = this piece
+  const framed = t => { const pd = Math.max(2, Math.round(0.35 / px)), lw = Math.max(1, Math.round(0.15 / px)), w = t.w + 2 * pd, h = t.h + 2 * pd, m = new Uint8Array(w * h);
+    for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (t.m[y * t.w + x]) m[(y + pd) * w + x + pd] = 1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < lw || y < lw || x >= w - lw || y >= h - lw) m[y * w + x] = 1; return { m, w, h }; };
+  const textAt = (mask, s, D, cells, ok, labA, k, box = false) => {
     const marg = Math.max(1, Math.round(0.2 / px)), [lv, pc] = s.split('.');
     // stacked variant: level above piece number (narrow pieces)
     const two = size => { const a = textMask(lv, size, px), c = textMask(pc, size, px), w = Math.max(a.w, c.w), gp = Math.round(size * 0.15 / px), h = a.h + gp + c.h, m = new Uint8Array(w * h);
       for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if (a.m[y * a.w + x]) m[y * w + x + ((w - a.w) >> 1)] = 1;
       for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) m[(y + a.h + gp) * w + x + ((w - c.w) >> 1)] = 1; return { m, w, h }; };
     for (const size of [2.5, 1.6, 1.2, 0.9]) {
-      const t0 = textMask(s, size, px), t2 = two(size), opts = [t0, rot90(t0), t2, rot90(t2)];
+      let t0 = textMask(s, size, px), t2 = two(size); if (box) { t0 = framed(t0); t2 = framed(t2); } const opts = [t0, rot90(t0), t2, rot90(t2)];
       const minD = (Math.min(t0.h, t2.w) / 2 + marg) ** 2, cand = cells.filter(q => D[q] >= minD).sort((a, b) => D[b] - D[a]).slice(0, 600);
       for (const q of cand) for (const t of opts) {
         const r = (q / PW) | 0, c = q - r * PW, x0 = c - (t.w >> 1), y0 = r - (t.h >> 1); let good = true;
@@ -983,7 +987,7 @@ function nestRelief(plates, L, PW, PH, px) {
   const text = plates.map(() => new Uint8Array(PN)), hidden = plates.map(() => 0), narrow = [], summit = [];
   for (let i = 1; i < plates.length; i++) {             // landing marks of level i on level i-1
     const D = edtSq(plates[i].m, PW, PH, 0), b = labs[i];
-    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), D, cellsOf(i, k), plates[i].m, b.lab, k);
+    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), D, cellsOf(i, k), plates[i].m, b.lab, k, true);
   }
   for (let i = 0; i < plates.length - 1; i++) {         // own number where level i+1 covers the piece
     const R = Uint8Array.from(plates[i + 1].m), busy = dilateR(text[i], PW, PH, Math.round(0.5 / px)); for (let q = 0; q < PN; q++) if (busy[q]) R[q] = 0;
@@ -999,7 +1003,7 @@ function nestRelief(plates, L, PW, PH, px) {
     const at = (x, y) => { const c = Math.min(PW - 1, Math.max(0, Math.floor(x / px))), r = Math.min(PH - 1, Math.max(0, Math.floor(y / px))); return lab[r * PW + c]; };
     const P = new Map(); for (let k = 0; k < b.n; k++) if (b.num[k] > 0) P.set(k, { plate: i, k, id: id(i, k), num: b.num[k], lbl: !!(b.lbl && b.lbl[k]), area: b.area[k] * px * px, outer: [], holes: [], fills: {}, lines: {}, mat: pl.mat, b: [b.c0[k], b.r0[k], b.c1[k], b.r1[k]] });
     for (const r of pl.cut) { const p = P.get(at(r.p[0], r.p[1])); if (p) (r.area >= 0 ? p.outer : p.holes).push(r); }
-    const fills = { ...pl.fills, text: [...(pl.fills.text || []), ...maskRings(and(text[i], pl.m), PW, PH, px, { minArea: 0.01, tol: 0.02 })] };
+    const fills = { ...pl.fills, text: [...(pl.fills.text || []), ...maskRings(and(text[i], pl.m), PW, PH, px, { minArea: 0.005, tol: 0.02, smooth: 0 })] };
     for (const [key, rs] of Object.entries(fills)) for (const r of rs) { const p = P.get(at(r.p[0], r.p[1])); if (p) (p.fills[key] ||= []).push(r); }
     for (const [key, ls] of Object.entries(pl.lines)) for (const l of ls) { if (l.length < 4) continue; const p = P.get(at(l[0], l[1])); if (p) (p.lines[key] ||= []).push(l); }
     // coarse occupancy (1 mm), grown by the gap; cut-outs stay free for smaller pieces
@@ -1064,7 +1068,7 @@ function nestRelief(plates, L, PW, PH, px) {
       if (!best) continue;
       for (let yy = best[1]; yy < best[1] + th; yy++) for (let xx = best[0]; xx < best[0] + tw; xx++) s.occ[yy * GW + xx] = 1;
       const ox = best[0] * g + 0.5, oy = best[1] * g + 0.5;
-      for (const r of maskRings(t.m, t.w, t.h, px, { minArea: 0.01, tol: 0.02 })) (fills.text ||= []).push({ p: r.p.map((v, j) => v + (j % 2 ? oy : ox)), area: r.area });
+      for (const r of maskRings(t.m, t.w, t.h, px, { minArea: 0.005, tol: 0.02, smooth: 0 })) (fills.text ||= []).push({ p: r.p.map((v, j) => v + (j % 2 ? oy : ox)), area: r.area });
     }
     const name = `Bogen ${String(si + 1).padStart(2, '0')}`;
     const svg = plateSVG({ name, w: SW, h: SH, cut, cutOpen, holeOpen, fills, lines });
