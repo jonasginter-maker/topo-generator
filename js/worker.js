@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=74';
-import { fetchVT } from './vt.js?v=74';
-import { tileCache } from './data.js?v=74';
-import { makeWeserstadion } from './stadium.js?v=74';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=74';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=74';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=75';
+import { fetchVT } from './vt.js?v=75';
+import { tileCache } from './data.js?v=75';
+import { makeWeserstadion } from './stadium.js?v=75';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=75';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=75';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -1050,7 +1050,7 @@ function nestRelief(plates, L, PW, PH, px) {
     let tabs = 0;
     for (const a of placed) {
       for (const o of a.outer) { if (L.tabs && a.it.p.area < 1500) { const P = ringLength(o.p), n = P < 40 ? 2 : 3; cutOpen.push(...tabRing(o.p, n, L.tabMM)); tabs += n; } else cut.push(o); view.push([o, a.it.p.mat]); }
-      for (const h of a.holes) { if (host.has(h)) { holeOpen.push(...tabRing(h.p, 3, L.tabMM)); tabs += 3; } else cut.push(h); }
+      for (const h of a.holes) { if (L.tabs && host.has(h)) { holeOpen.push(...tabRing(h.p, 3, L.tabMM)); tabs += 3; } else cut.push(h); }
       for (const [key, rs] of Object.entries(a.it.p.fills)) for (const r of rs) (fills[key] ||= []).push({ p: a.f(r.p), area: r.area });
       for (const [key, ls] of Object.entries(a.it.p.lines)) for (const l of ls) (lines[key] ||= []).push(a.f(l));
     }
