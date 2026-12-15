@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=72';
-import { fetchVT } from './vt.js?v=72';
-import { tileCache } from './data.js?v=72';
-import { makeWeserstadion } from './stadium.js?v=72';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=72';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=72';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=73';
+import { fetchVT } from './vt.js?v=73';
+import { tileCache } from './data.js?v=73';
+import { makeWeserstadion } from './stadium.js?v=73';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=73';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=73';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -860,7 +860,7 @@ async function buildLaser(p) {
     let ln = 0; for (const l of Object.values(pl.lines)) ln += linesLength(l);
     const st = { parts: C.n, loose: pl.loose.length, tabs, rings: pl.cut.length, cutM: pl.cut.reduce((s, r) => s + ringLength(r.p), 0) / 1000, holes: pl.cut.filter(r => r.area < 0).length, engCM2: eng / 100, lineM: ln / 1000 };
     const name = `${String(i + 1).padStart(2, '0')} ${pl.name}`;
-    const svg = plateSVG({ name, w: plateW, h: plateH, cut: cutSvg, cutOpen, holeOpen, fills: pl.fills, lines: pl.lines });
+    const svg = plateSVG({ name, w: plateW, h: plateH, cut: cutSvg, cutOpen, holeOpen, fills: pl.fills, lines: pl.lines , simple: L.simple });
     // display copy: white sheet, the cut part filled in its material colour, hairlines drawn bold enough to see
     const view = svg.replace('<title>', `<rect x="-5" y="-5" width="${plateW + 10}" height="${plateH + 10}" fill="#fff"/><path fill="${pl.mat}" fill-opacity=".45" fill-rule="evenodd" d="${ringsToPath(pl.cut)}"/><title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
     out.push({ name, mat: pl.matName, color: pl.mat, svg, view, stats: st });
@@ -887,7 +887,7 @@ async function buildLaser(p) {
     if (top.fills.text) { const tm = new Uint8Array(PN); const t = drawTitle(W, SX, px, p.title); for (let r = 0; r < SX; r++) for (let c = 0; c < W; c++) if (t[r * W + c]) { const o = ((F + H + r) * PW + F + c) * 4; d[o] = d[o + 1] = d[o + 2] = 0; } }
     g.putImageData(img, 0, 0);
     png = pngWithDPI(new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer()), px);
-    out[0].svg = plateSVG({ name: out[0].name, w: plateW, h: plateH, cut: plates[0].cut, fills: {}, lines: {} }); out[0].stats.engCM2 = 0;
+    out[0].svg = plateSVG({ name: out[0].name, w: plateW, h: plateH, cut: plates[0].cut, fills: {}, lines: {} , simple: L.simple }); out[0].stats.engCM2 = 0;
   }
   // ---- 3D model of the stack for the viewer: plates in material thickness, engravings as dark pockets (preview resolution)
   prog('Laser: 3D-Vorschau …', 0.97);
@@ -1071,7 +1071,7 @@ function nestRelief(plates, L, PW, PH, px) {
       for (const r of maskRings(t.m, t.w, t.h, px, { minArea: 0.005, tol: 0.02, smooth: 0 })) (fills.text ||= []).push({ p: r.p.map((v, j) => v + (j % 2 ? oy : ox)), area: r.area });
     }
     const name = `Bogen ${String(si + 1).padStart(2, '0')}`;
-    const svg = plateSVG({ name, w: SW, h: SH, cut, cutOpen, holeOpen, fills, lines });
+    const svg = plateSVG({ name, w: SW, h: SH, cut, cutOpen, holeOpen, fills, lines , simple: L.simple });
     const vfill = view.map(([o, c]) => `<path fill="${c}" fill-opacity=".45" d="${ringsToPath([o])}"/>`).join('') + placed.map(a => a.holes.map(h => `<path fill="#fff" d="${ringsToPath([h])}"/>`).join('')).join('');
     const vsvg = svg.replace('<title>', `<rect x="-5" y="-5" width="${SW + 10}" height="${SH + 10}" fill="#fff"/>${vfill}<title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
     let eng = 0; for (const rs of Object.values(fills)) for (const r of rs) eng += Math.abs(r.area);

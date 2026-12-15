@@ -309,6 +309,18 @@ export function plateSVG(pl) {
   const W = pl.w.toFixed(2), H = pl.h.toFixed(2);
   let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">\n<title>${esc(pl.name)}</title>\n`;
   const g = (key, body) => `<g id="${key}" inkscape:groupmode="layer" inkscape:label="${esc(LCOL[key].name)}">${body}</g>\n`;
+  if (pl.simple) {
+    // two processes only: everything that is not cut through becomes one engraved line (fills as their outline), all cuts one colour
+    // with the inner cuts first in the path, so a piece is never loose before its holes are cut
+    let eng = '';
+    for (const rings of Object.values(pl.fills)) if (rings.length) eng += ringsToPath(rings);
+    for (const ls of Object.values(pl.lines)) if (ls.length) eng += linesToPath(ls);
+    if (eng) s += `<g id="ritzen" inkscape:groupmode="layer" inkscape:label="Ritzen / Gravieren (Linie)"><path fill="none" stroke="#0000FF" stroke-width="0.1" d="${eng}"/></g>\n`;
+    const holes = pl.cut.filter(r => r.area < 0), outer = pl.cut.filter(r => r.area >= 0);
+    const cut = ringsToPath(holes) + linesToPath(pl.holeOpen || []) + ringsToPath(outer) + linesToPath(pl.cutOpen || []);
+    if (cut) s += `<g id="schneiden" inkscape:groupmode="layer" inkscape:label="Schneiden (innen zuerst)"><path fill="none" stroke="#FF0000" stroke-width="0.1" d="${cut}"/></g>\n`;
+    return s + '</svg>\n';
+  }
   for (const [k, rings] of Object.entries(pl.fills)) if (rings.length) s += g(k, `<path fill="${LCOL[k].c}" fill-rule="evenodd" stroke="none" d="${ringsToPath(rings)}"/>`);
   for (const [k, ls] of Object.entries(pl.lines)) if (ls.length) s += g(k, `<path fill="none" stroke="${LCOL[k].c}" stroke-width="0.1" d="${linesToPath(ls)}"/>`);
   const holes = pl.cut.filter(r => r.area < 0), outer = pl.cut.filter(r => r.area >= 0);
