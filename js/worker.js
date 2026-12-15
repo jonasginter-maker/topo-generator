@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=69';
-import { fetchVT } from './vt.js?v=69';
-import { tileCache } from './data.js?v=69';
-import { makeWeserstadion } from './stadium.js?v=69';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=69';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=69';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=70';
+import { fetchVT } from './vt.js?v=70';
+import { tileCache } from './data.js?v=70';
+import { makeWeserstadion } from './stadium.js?v=70';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=70';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=70';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -867,11 +867,11 @@ async function buildLaser(p) {
   }
   lap('vector');
   // ---- relief: number every piece and pack all pieces of all levels onto as few sheets as possible
-  let layers = null, assembly = null;
+  let layers = null, assembly = null, nestInfo = null;
   if (L.nest && L.mode === 'relief' && plates.length > 1) {
     prog('Laser: Teile nummerieren und auf Bögen verteilen …', 0.93);
     const r = nestRelief(plates, L, PW, PH, px);
-    layers = out.map(o => ({ name: o.name, stats: o.stats })); out.length = 0; out.push(...r.sheets); assembly = r.assembly;
+    layers = out.map(o => ({ name: o.name, stats: o.stats })); out.length = 0; out.push(...r.sheets); assembly = r.assembly + `\n\nOhne Nummer in der Form (Nummer steht daneben auf dem Restmaterial):\n  Gipfelteile (nichts darüber): ${r.summit.length ? r.summit.join(', ') : '–'}\n  zu schmal für die Schrift: ${r.narrow.length ? r.narrow.join(', ') : '–'}\n  oberste Ebene: alle`; nestInfo = { summit: r.summit.length, narrow: r.narrow.length };
     lap('nest');
   }
   // ---- grayscale relief image
@@ -932,7 +932,7 @@ async function buildLaser(p) {
   pv += '</svg>';
   if (png) out[0].view = pv;
   lap('preview'); console.info('[topo] laser ms: ' + TM.join(', ') + ', total ' + Math.round(performance.now() - t00));
-  return { plates: out, layers, assembly, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
+  return { plates: out, layers, assembly, nestInfo, preview: pv, png, islands, mesh3d, plateW, plateH, mapW, mapH, px, nlev, zmin: L0 ? L0.zmin : null, zmax: L0 ? L0.zmax : null, scale: fr.wM * 1000 / mapW };
 }
 function dashLine(a, dash, gap) {
   const out = []; let on = true, left = dash, cur = [a[0], a[1]];
@@ -959,22 +959,33 @@ function nestRelief(plates, L, PW, PH, px) {
     return { lab: C.lab, n: C.n, area, r0, r1, c0, c1, num }; });
   const id = (i, k) => `${i + 1}.${labs[i].num[k]}`;
   // ---- labels
-  const textAt = (mask, s, size, D, cells) => {   // best spot (max clearance) among `cells`; D = squared clearance in cells
-    const t = textMask(s, size, px), need = Math.hypot(t.w / 2, t.h / 2) + 2; let best = -1, bd = need * need;
-    for (const i of cells) if (D[i] > bd) { bd = D[i]; best = i; }
-    if (best < 0) return null; const r = (best / PW) | 0, c = best - r * PW; blit(mask, PW, PH, t.m, t.w, t.h, c, r); return { r, c, t };
+  // best spot for a number: candidates by clearance, text horizontal or turned 90°, every text pixel must lie inside `ok`
+  // (and on the same piece), with ~0.3 mm margin; 2.5 mm first, then 1.6 mm
+  const rot90 = t => { const m = new Uint8Array(t.w * t.h); for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (t.m[y * t.w + x]) m[x * t.h + (t.h - 1 - y)] = 1; return { m, w: t.h, h: t.w }; };
+  const textAt = (mask, s, D, cells, ok, labA, k) => {
+    const marg = Math.round(0.3 / px);
+    for (const size of [2.5, 1.6]) {
+      const t0 = textMask(s, size, px), opts = [t0, rot90(t0)];
+      const minD = (Math.min(t0.w, t0.h) / 2 + marg) ** 2, cand = cells.filter(q => D[q] >= minD).sort((a, b) => D[b] - D[a]).slice(0, 600);
+      for (const q of cand) for (const t of opts) {
+        const r = (q / PW) | 0, c = q - r * PW, x0 = c - (t.w >> 1), y0 = r - (t.h >> 1); let good = true;
+        for (let y = 0; y < t.h && good; y += 2) for (let x = 0; x < t.w; x += 2) { if (!t.m[y * t.w + x]) continue; const yy = y0 + y, xx = x0 + x; if (yy < 0 || xx < 0 || yy >= PH || xx >= PW) { good = false; break; } const g = yy * PW + xx; if (!ok[g] || labA[g] !== k || D[g] < marg * marg) { good = false; break; } }
+        if (good) { blit(mask, PW, PH, t.m, t.w, t.h, c, r); return true; }
+      }
+    }
+    return false;
   };
   const cellsOf = (i, k, extra) => { const b = labs[i], o = []; for (let r = b.r0[k]; r <= b.r1[k]; r += 2) for (let c = b.c0[k]; c <= b.c1[k]; c += 2) { const q = r * PW + c; if (b.lab[q] === k && (!extra || extra[q])) o.push(q); } return o; };
-  const text = plates.map(() => new Uint8Array(PN)), hidden = plates.map(() => 0);
+  const text = plates.map(() => new Uint8Array(PN)), hidden = plates.map(() => 0), narrow = [], summit = [];
   for (let i = 1; i < plates.length; i++) {             // landing marks of level i on level i-1
     const D = edtSq(plates[i].m, PW, PH, 0), b = labs[i];
-    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), 2.5, D, cellsOf(i, k)) || textAt(text[i - 1], id(i, k), 1.6, D, cellsOf(i, k));
+    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) textAt(text[i - 1], id(i, k), D, cellsOf(i, k), plates[i].m, b.lab, k);
   }
   for (let i = 0; i < plates.length - 1; i++) {         // own number where level i+1 covers the piece
     const R = Uint8Array.from(plates[i + 1].m), busy = dilateR(text[i], PW, PH, Math.round(1 / px)); for (let q = 0; q < PN; q++) if (busy[q]) R[q] = 0;
     const D = edtSq(R, PW, PH, 0), b = labs[i];
     b.lbl = new Uint8Array(b.n);
-    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) { const cs = cellsOf(i, k, R); if (textAt(text[i], id(i, k), 2.5, D, cs) || textAt(text[i], id(i, k), 1.6, D, cs)) { hidden[i]++; b.lbl[k] = 1; } }
+    for (let k = 0; k < b.n; k++) if (b.num[k] > 0) { const cs = cellsOf(i, k, R); if (cs.length && textAt(text[i], id(i, k), D, cs, R, b.lab, k)) { hidden[i]++; b.lbl[k] = 1; } else if (cs.length) narrow.push(id(i, k)); else summit.push(id(i, k)); }
   }
   // ---- pieces with their geometry (assigned by the label under the first vertex, labels grown a few cells to catch boundaries)
   const pieces = [];
@@ -1064,7 +1075,7 @@ function nestRelief(plates, L, PW, PH, px) {
   });
   const asm = plates.map((pl, i) => { const ps = pieces.filter(p => p.plate === i).sort((a, b) => a.num - b.num);
     return `  ${String(i + 1).padStart(2, '0')} ${pl.name}: ${ps.map(p => `${p.id} (Bogen ${p.sheet})`).join(', ')}`; }).join('\n');
-  return { sheets: res, assembly: asm, hidden };
+  return { sheets: res, assembly: asm, hidden, narrow, summit };
 }
 
 function inRing(a, x, y) { let c = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > y) !== (yj > y) && x < (a[j] - a[i]) * (y - yi) / (yj - yi) + a[i]) c = !c; } return c; }
