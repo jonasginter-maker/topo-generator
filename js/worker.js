@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=75';
-import { fetchVT } from './vt.js?v=75';
-import { tileCache } from './data.js?v=75';
-import { makeWeserstadion } from './stadium.js?v=75';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=75';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=75';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=76';
+import { fetchVT } from './vt.js?v=76';
+import { tileCache } from './data.js?v=76';
+import { makeWeserstadion } from './stadium.js?v=76';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=76';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=76';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
@@ -871,7 +871,7 @@ async function buildLaser(p) {
   if (L.nest && L.mode === 'relief' && plates.length > 1) {
     prog('Laser: Teile nummerieren und auf Bögen verteilen …', 0.93);
     const r = nestRelief(plates, L, PW, PH, px);
-    layers = out.map(o => ({ name: o.name, stats: o.stats })); out.length = 0; out.push(...r.sheets); assembly = r.assembly + `\n\nOhne Nummer in der Form (Nummer steht daneben auf dem Restmaterial):\n  Gipfelteile (nichts darüber): ${r.summit.length ? r.summit.join(', ') : '–'}\n  zu schmal für die Schrift: ${r.narrow.length ? r.narrow.join(', ') : '–'}\n  oberste Ebene: alle`; nestInfo = { summit: r.summit.length, narrow: r.narrow.length };
+    layers = out.map(o => ({ name: o.name, stats: o.stats })); out.length = 0; out.push(...r.sheets); assembly = r.assembly + `\n\nOhne Nummer in der Form – alle auf eigenem Bogen „Teile ohne Nummer“, Nummer direkt darunter auf dem Restmaterial:\n  Gipfelteile (nichts darüber): ${r.summit.length ? r.summit.join(', ') : '–'}\n  zu schmal für die Schrift: ${r.narrow.length ? r.narrow.join(', ') : '–'}\n  oberste Ebene: alle`; nestInfo = { summit: r.summit.length, narrow: r.narrow.length };
     lap('nest');
   }
   // ---- grayscale relief image
@@ -1029,13 +1029,28 @@ function nestRelief(plates, L, PW, PH, px) {
   let it0 = null;
   const mapA = (PW * px) * (PH * px);
   pieces.sort((a, b) => b.area - a.area);
-  for (const p of pieces) {
-    const rots = p.area < 0.3 * mapA ? [0, 1, 2, 3] : [0], Rs = rots.map(k => { const R = rot(p, k), list = []; for (let q = 0; q < R.cells.length; q++) if (R.cells[q]) list.push(q); return { k, R, list }; });
+  // pieces without a number on themselves (summits, too narrow, top level) go onto their own sheet(s), in id order,
+  // unrotated, each with a reserved strip below for its number – small loose parts stay together and are easy to find
+  const SEP = L.summitSheet !== false, lone = SEP ? pieces.filter(p => !p.lbl).sort((a, b) => a.plate - b.plate || a.num - b.num) : [];
+  const TW = 14, TH = 5;
+  for (const p of lone) { const w = Math.max(p.ow, TW), h = p.oh + TH, o = new Uint8Array(w * h), sx = (w - p.ow) >> 1;   // piece centred above its strip
+    for (let y = 0; y < p.oh; y++) for (let x = 0; x < p.ow; x++) o[y * w + x + sx] = p.occ[y * p.ow + x];
+    p.ox -= sx;
+    for (let y = p.oh; y < h; y++) for (let x = 0; x < w; x++) o[y * w + x] = 1;
+    p.strip = { w, from: p.oh, h: TH, ow: w, oh: p.oh }; p.ow = w; p.oh = h; p.occ = o; }
+  let first = 0;
+  const order = SEP ? [...pieces.filter(p => p.lbl), null, ...lone] : pieces;
+  for (const p of order) {
+    if (p === null) { first = sheets.length; continue; }
+    const rots = p.strip ? [0] : p.area < 0.3 * mapA ? [0, 1, 2, 3] : [0], Rs = rots.map(k => { const R = rot(p, k), list = []; for (let q = 0; q < R.cells.length; q++) if (R.cells[q]) list.push(q); return { k, R, list }; });
     it0 = p; let done = false; const need = Rs[0].list.length;
-    for (const s of sheets) { if (s.free < need) continue; if (tryPlace(s, Rs)) { done = true; break; } }
+    for (const s of sheets.slice(first)) { if (s.free < need) continue; if (tryPlace(s, Rs)) { done = true; break; } }
+    if (!done && p.strip) { const s = newSheet(); s.summit = true; if (tryPlace(s, Rs)) continue; }
     if (!done && !tryPlace(newSheet(), Rs)) throw new Error(`Teil ${p.id} ist größer als der Bogen (${SW} × ${SH} mm)`);
   }
   function place(s, p, k, R, list, X, Y) { for (const q of list) s.occ[(Y + ((q / R.w) | 0)) * GW + X + q % R.w] = 1; s.free -= list.length; for (let y = Y; y < Y + R.h; y++) rowNF(s, y); s.items.push({ p, k, X, Y }); p.sheet = sheets.indexOf(s) + 1; }
+  for (const s of sheets) for (const it of s.items) if (it.p.strip) { const { w, from, h } = it.p.strip;
+    for (let y = it.Y + from; y < it.Y + from + h; y++) for (let x = it.X; x < it.X + w; x++) s.occ[y * GW + x] = 0; }
   // ---- sheet geometry
   const res = sheets.map((s, si) => {
     const T = it => { const { p, k, X, Y } = it, bx = p.ox * g, by = p.oy * g, W0 = p.ow * g, H0 = p.oh * g, tx = X * g, ty = Y * g;
@@ -1057,8 +1072,10 @@ function nestRelief(plates, L, PW, PH, px) {
     // pieces without a hidden number (summits): number engraved on the scrap right next to the piece
     for (const it of s.items) {
       if (it.p.lbl) continue;
-      const t = textMask(it.p.id, 2.5, px), tw = Math.ceil(t.w * px / g) + 1, th = Math.ceil(t.h * px / g) + 1, R = it.k % 2 ? [it.p.oh, it.p.ow] : [it.p.ow, it.p.oh];
+      const t = textMask(it.p.id, 2.5, px), tw = Math.ceil(t.w * px / g) + 1, th = Math.ceil(t.h * px / g) + 1, R = it.p.strip ? [it.p.strip.ow, it.p.strip.oh] : it.k % 2 ? [it.p.oh, it.p.ow] : [it.p.ow, it.p.oh];
       const cx = it.X + R[0] / 2, cy = it.Y + R[1] / 2; let best = null;
+      // own-sheet pieces: number centred in the reserved strip right under the piece
+      if (it.p.strip && tw <= it.p.strip.w && th <= it.p.strip.h + 1) best = [it.X + ((it.p.strip.w - tw) >> 1), Math.min(it.Y + it.p.strip.from, GH - edge - th)];
       for (let rad = 0; rad < 60 && !best; rad++) for (let y = Math.round(cy - R[1] / 2 - rad - th); y <= cy + R[1] / 2 + rad && !best; y++) for (let x = Math.round(cx - R[0] / 2 - rad - tw); x <= cx + R[0] / 2 + rad && !best; x++) {
         if (Math.max(Math.abs(x + tw / 2 - cx) - R[0] / 2, Math.abs(y + th / 2 - cy) - R[1] / 2) < rad - 1) continue;   // only the ring at distance rad
         if (x < edge || y < edge || x + tw > GW - edge || y + th > GH - edge) continue;
@@ -1070,7 +1087,7 @@ function nestRelief(plates, L, PW, PH, px) {
       const ox = best[0] * g + 0.5, oy = best[1] * g + 0.5;
       for (const r of maskRings(t.m, t.w, t.h, px, { minArea: 0.005, tol: 0.02, smooth: 0 })) (fills.text ||= []).push({ p: r.p.map((v, j) => v + (j % 2 ? oy : ox)), area: r.area });
     }
-    const name = `Bogen ${String(si + 1).padStart(2, '0')}`;
+    const name = `Bogen ${String(si + 1).padStart(2, '0')}` + (s.summit ? ' · Teile ohne Nummer' : '');
     const svg = plateSVG({ name, w: SW, h: SH, cut, cutOpen, holeOpen, fills, lines , simple: L.simple });
     const vfill = view.map(([o, c]) => `<path fill="${c}" fill-opacity=".45" d="${ringsToPath([o])}"/>`).join('') + placed.map(a => a.holes.map(h => `<path fill="#fff" d="${ringsToPath([h])}"/>`).join('')).join('');
     const vsvg = svg.replace('<title>', `<rect x="-5" y="-5" width="${SW + 10}" height="${SH + 10}" fill="#fff"/>${vfill}<title>`).replace(/stroke-width="0.1"/g, 'stroke-width="0.6"');
