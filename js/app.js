@@ -547,16 +547,16 @@ $('pre_ruediger').onclick = () => {
   setMode('laser'); pinUI(); laserUI(); tileNote(); drawMap(); setTab('map');
   status('Vorlage Rüdiger gesetzt: Berlin 12 km (Mariendorf bis Mitte), Holzplatten, Herz-Pin Skutaristraße 9 – Pin prüfen, dann „Daten laden“.');
 };
-// Alina style: Wuppertal-Cronenberg as a pure relief in 1 mm card, 14 levels, no engraving (laser)
+// Alina style: Wuppertal-Cronenberg as a pure relief in 1.4 mm passe-partout card, 14 levels, no engraving (laser)
 $('pre_alina').onclick = () => {
   applyDefaults({ v: { umode: 'laser', fmt: '1', side: 11, src: 'vt', bld: false, levels: 14, smooth: 150, island: 4,
     sh_forest: true, sh_settl: true, sh_water: true, streams: false, sh_road: true, sh_rail: true, title_on: false, pin_on: false, route_on: false,
-    l_mode: 'relief', l_dlevel: 'normal', l_mat: 'card', l_matinv: false, l_thick: 1, l_kerf: 0.1, l_steg: 1.1, l_size: 238, l_frame: 0,
+    l_mode: 'relief', l_dlevel: 'normal', l_mat: 'card', l_matinv: false, l_thick: 1.4, l_kerf: 0.1, l_steg: 1.1, l_size: 238, l_frame: 0,
     l_style: 'none', l_water: true, l_guides: true, l_iguide: true, l_tabs: false, l_holes: false, l_break: false, l_simple: true, l_nest: true, l_sheetw: 600, l_sheeth: 300, l_ngap: 2, l_wthin: 'widen', l_wmin: 0.8, l_streams: false, l_wdepth: 'river' },
     dist: 'equal', view: { lat: 51.211, lon: 7.111, z: 12 } });
   $('q').value = 'Wuppertal Cronenberg'; st.loaded = false; st.laser = null; laserReset();
   setMode('laser'); laserUI(); tileNote(); drawMap(); setTab('map');
-  status('Vorlage Alina gesetzt: Höhenschichten, 14 × 1 mm Karton, keine Gravur, ohne Haltestege (Bambu R1) – Ausschnitt prüfen, dann „Daten laden“.');
+  status('Vorlage Alina gesetzt: Höhenschichten, 14 × 1,4 mm Passepartout-Karton, keine Gravur, ohne Haltestege (Bambu R1) – Ausschnitt prüfen, dann „Daten laden“.');
 };
 // ---------------------------------------------------------------- saved defaults (this browser)
 const DEF_KEY = 'topo-defaults-v1';
