@@ -1,10 +1,10 @@
 // Rechen-Worker: lädt Daten, rastert Kartenteile, berechnet Stufen und Netze
-import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=73';
-import { fetchVT } from './vt.js?v=73';
-import { tileCache } from './data.js?v=73';
-import { makeWeserstadion } from './stadium.js?v=73';
-import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=73';
-import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=73';
+import { makeFrame, fetchDEM, sampleDEM, fetchOSM, fetchTrees, fetchMinor, classify, loadedKeys, exportPackage, importPackage, clearCache } from './data.js?v=74';
+import { fetchVT } from './vt.js?v=74';
+import { tileCache } from './data.js?v=74';
+import { makeWeserstadion } from './stadium.js?v=74';
+import { computeLevels, arrangeFeatures, buildParts, checkMesh, makeStadium, dropDiagonals, cleanSmall, columnMesh } from './core.js?v=74';
+import { edtSq, tabRing, tabRingAt, maskRings, ringsToPath, linesToPath, linesLength, ringLength, clipLine, components, openR, closeR, dilateR, erodeR, plateSVG, pngWithDPI } from './laser.js?v=74';
 
 const ROAD_MM = { motorway: 0.9, trunk: 0.8, primary: 0.7, secondary: 0.6, tertiary: 0.5, unclassified: 0.45, residential: 0.45, living_street: 0.45,
   runway: 1.0, taxiway: 0.4, motorway_link: 0.45, trunk_link: 0.45, primary_link: 0.45, secondary_link: 0.45, tertiary_link: 0.45 };
